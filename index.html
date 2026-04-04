@@ -77,6 +77,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ─── Scene setup ───
 const scene = new THREE.Scene();
+scene.fog = null;
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -98,10 +99,10 @@ const sky = new Sky();
 sky.scale.setScalar(450000);
 scene.add(sky);
 const skyUniforms = sky.material.uniforms;
-skyUniforms.turbidity.value = 8;
-skyUniforms.rayleigh.value = 2.8;
-skyUniforms.mieCoefficient.value = 0.0045;
-skyUniforms.mieDirectionalG.value = 0.78;
+skyUniforms.turbidity.value = 3;
+skyUniforms.rayleigh.value = 1.35;
+skyUniforms.mieCoefficient.value = 0.001;
+skyUniforms.mieDirectionalG.value = 0.75;
 skyUniforms.sunPosition.value.copy(sunDirection);
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -110,10 +111,10 @@ const envScene = new THREE.Scene();
 const skyForEnv = new Sky();
 skyForEnv.scale.setScalar(450000);
 const eu = skyForEnv.material.uniforms;
-eu.turbidity.value = 8;
-eu.rayleigh.value = 2.8;
-eu.mieCoefficient.value = 0.0045;
-eu.mieDirectionalG.value = 0.78;
+eu.turbidity.value = 3;
+eu.rayleigh.value = 1.35;
+eu.mieCoefficient.value = 0.001;
+eu.mieDirectionalG.value = 0.75;
 eu.sunPosition.value.copy(sunDirection);
 envScene.add(skyForEnv);
 const envRT = pmremGenerator.fromScene(envScene, 0.04);
@@ -145,9 +146,9 @@ const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.42,
-  0.55,
-  0.82
+  0.1,
+  0.22,
+  0.985
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
@@ -443,6 +444,7 @@ const groundMat = new THREE.MeshStandardMaterial({
   roughness: 0.9,
   metalness: 0.04,
   envMapIntensity: 0.55,
+  fog: false,
 });
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = true;
@@ -458,6 +460,7 @@ const roadAsphaltMat = new THREE.MeshStandardMaterial({
   roughness: 0.94,
   metalness: 0.06,
   envMapIntensity: 0.25,
+  fog: false,
 });
 const roadDashMat = new THREE.MeshStandardMaterial({
   color: 0xf2e6b8,
@@ -466,6 +469,7 @@ const roadDashMat = new THREE.MeshStandardMaterial({
   emissive: 0x332208,
   emissiveIntensity: 0.35,
   envMapIntensity: 0.15,
+  fog: false,
 });
 
 // ─── Road (original ring + dashes + cross) ───
@@ -515,12 +519,14 @@ const treeTrunkMat = new THREE.MeshStandardMaterial({
   roughness: 0.9,
   metalness: 0,
   envMapIntensity: 0.4,
+  fog: false,
 });
 const treeLeavesMat = new THREE.MeshStandardMaterial({
   color: 0x1f4d2e,
   roughness: 0.68,
   metalness: 0,
   envMapIntensity: 0.55,
+  fog: false,
 });
 
 // ─── Decorations (destructible) ───
@@ -567,12 +573,14 @@ function addHouse(x, z, color) {
     roughness: 0.78,
     metalness: 0.06,
     envMapIntensity: 0.5,
+    fog: false,
   });
   const roofMat = new THREE.MeshStandardMaterial({
     color: 0x8b3a3a,
     roughness: 0.72,
     metalness: 0.05,
     envMapIntensity: 0.45,
+    fog: false,
   });
   const wall = new THREE.Mesh(
     new THREE.BoxGeometry(2, 1.5, 2),
@@ -630,8 +638,6 @@ const WHEEL_SCALE = 0.345 / 4;
 // Bicycle steering: yaw rate = (forward speed / wheelbase) * tan(front steer angle).
 // Wheelbase = distance along body between FL and RL axle nubs (model X), scaled to world.
 const WHEELBASE = (0.572 - (-0.497)) * TRUCK_SCALE;
-// Track width (FL–FR lateral separation in model Z), scaled to world — for body roll.
-const TRACK_WIDTH = Math.abs(WHEEL_POSITIONS[0].z - WHEEL_POSITIONS[1].z) * TRUCK_SCALE;
 const MAX_STEER_RAD = (38 * Math.PI) / 180;
 
 // Vector from truck origin (group position) to rear axle midpoint, in truckGroup space at yaw=0.
@@ -649,7 +655,7 @@ dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/
 loader.setDRACOLoader(dracoLoader);
 let loadedCount = 0;
 let bodyScene, wheelScene;
-/** GLTF body (cab) only — pitch/roll for hills; wheels stay on truckModel as siblings. */
+/** GLTF body (cab) only — pitch for hills, no roll; wheels stay on truckModel as siblings. */
 let truckBodyScene = null;
 
 function onAllLoaded() {
@@ -667,6 +673,7 @@ function onAllLoaded() {
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       mats.forEach((m) => {
         if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.85;
+        if (m && m.fog !== undefined) m.fog = false;
       });
     }
   });
@@ -685,6 +692,7 @@ function onAllLoaded() {
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         mats.forEach((m) => {
           if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.9;
+          if (m && m.fog !== undefined) m.fog = false;
         });
       }
     });
@@ -902,12 +910,11 @@ const vecCam = new THREE.Vector3();
 
 const wheelSusp = [0, 0, 0, 0];
 const wheelSuspVel = [0, 0, 0, 0];
-const SUSP_STIFF = 0.36;
-const SUSP_DAMP = 0.86;
-const SUSP_MAX = 0.42;
-const BODY_TILT_SMOOTH = 0.2;
+const SUSP_STIFF = 0.92;
+const SUSP_DAMP = 0.91;
+const SUSP_MAX = 0.09;
+const BODY_TILT_SMOOTH = 0.96;
 const BODY_PITCH_MAX = 0.32;
-const BODY_ROLL_MAX = 0.18;
 
 function wheelHubWorldXZ(i) {
   const wp = WHEEL_POSITIONS[i];
@@ -974,18 +981,15 @@ function update() {
       wheelSusp[i] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[i]));
       wheelPivots[i].position.y = WHEEL_POSITIONS[i].y + wheelSusp[i] / TRUCK_SCALE;
     }
-    // Cab pitch (nose up/down) and roll from axle height differences — wheels stay planted.
+    // Cab pitch only (no roll) — nose up/down with terrain slope, tight follow.
     if (truckBodyScene) {
       const hF = (h[0] + h[1]) * 0.5;
       const hR = (h[2] + h[3]) * 0.5;
-      const hL = (h[0] + h[2]) * 0.5;
-      const hRgt = (h[1] + h[3]) * 0.5;
       let pitchT = Math.atan2(hF - hR, WHEELBASE);
-      let rollT = Math.atan2(hL - hRgt, TRACK_WIDTH);
       pitchT = THREE.MathUtils.clamp(pitchT, -BODY_PITCH_MAX, BODY_PITCH_MAX);
-      rollT = THREE.MathUtils.clamp(rollT, -BODY_ROLL_MAX, BODY_ROLL_MAX);
       truckBodyScene.rotation.x += (pitchT - truckBodyScene.rotation.x) * BODY_TILT_SMOOTH;
-      truckBodyScene.rotation.z += (rollT - truckBodyScene.rotation.z) * BODY_TILT_SMOOTH;
+      truckBodyScene.rotation.y = 0;
+      truckBodyScene.rotation.z = 0;
     }
   } else {
     truckGroup.position.y = 0.682 * TRUCK_SCALE + terrainHeight(truckGroup.position.x, truckGroup.position.z);
