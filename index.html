@@ -463,7 +463,7 @@ let steer = 0;
 const MAX_SPEED = 0.15;
 const ACCEL = 0.004;
 const BRAKE = 0.008;
-const FRICTION = 0.001;
+const MAX_REVERSE = MAX_SPEED * 0.4;
 const STEER_SPEED = 0.035;
 const STEER_RETURN = 0.05;
 
@@ -632,13 +632,17 @@ function update() {
   const leftInput = keys['ArrowLeft'] || keys['a'] || keys['A'] || btnState.left;
   const rightInput = keys['ArrowRight'] || keys['d'] || keys['D'] || btnState.right;
 
-  if (gasInput) {
-    speed = Math.min(speed + ACCEL, MAX_SPEED);
-  } else if (brakeInput) {
-    speed = Math.max(speed - BRAKE, -MAX_SPEED * 0.4);
+  // Cruise: speed stays constant with no input. Slow down with brake/Down when moving forward,
+  // or gas/Up when moving backward (same as on-screen gas/brake buttons).
+  if (speed > 0) {
+    if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
+    else if (brakeInput) speed = Math.max(speed - BRAKE, 0);
+  } else if (speed < 0) {
+    if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
+    else if (gasInput) speed = Math.min(speed + BRAKE, 0);
   } else {
-    if (speed > 0) speed = Math.max(speed - FRICTION, 0);
-    else if (speed < 0) speed = Math.min(speed + FRICTION, 0);
+    if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
+    else if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
   }
 
   if (leftInput) steer = Math.min(steer + STEER_SPEED, 1);
