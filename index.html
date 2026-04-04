@@ -511,59 +511,82 @@ const roadGroup = createRoad();
 roadGroup.position.y = terrainHeight(0, 0) + 0.02;
 scene.add(roadGroup);
 
+const gltfLoader = new GLTFLoader();
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/libs/draco/gltf/');
+gltfLoader.setDRACOLoader(dracoLoader);
+
 // ─── Destructible objects tracking ───
-const destructibles = []; // { group, x, z, radius, destroyed, parts[] }
+const destructibles = []; // { group, x, z, radius, destroyed, parts[], initialParts? }
 
-const treeTrunkMat = new THREE.MeshStandardMaterial({
-  color: 0x4d3322,
-  roughness: 0.9,
-  metalness: 0,
-  envMapIntensity: 0.4,
-  fog: false,
-});
-const treeLeavesMat = new THREE.MeshStandardMaterial({
-  color: 0x1f4d2e,
-  roughness: 0.68,
-  metalness: 0,
-  envMapIntensity: 0.55,
-  fog: false,
-});
+const TREE_VARIANT_URLS = [
+  'glTF/MapleTree_1.gltf', 'glTF/MapleTree_2.gltf', 'glTF/MapleTree_3.gltf', 'glTF/MapleTree_4.gltf', 'glTF/MapleTree_5.gltf',
+  'glTF/BirchTree_1.gltf', 'glTF/BirchTree_2.gltf', 'glTF/BirchTree_3.gltf', 'glTF/BirchTree_4.gltf', 'glTF/BirchTree_5.gltf',
+  'glTF/DeadTree_1.gltf', 'glTF/DeadTree_5.gltf',
+];
+const TREE_TARGET_HEIGHT = 4.5;
+const treeBoundsBox = new THREE.Box3();
+const treeBoundsSize = new THREE.Vector3();
 
-// ─── Decorations (destructible) ───
-function addTree(x, z) {
+function spawnTreesFromTemplates(templates) {
+  for (let i = 0; i < 20; i++) {
+    const angle = (i / 20) * Math.PI * 2;
+    const r = 25 + (Math.random() > 0.5 ? 6 : -6) + Math.random() * 4;
+    const x = Math.cos(angle) * r;
+    const z = Math.sin(angle) * r;
+    const tpl = templates[Math.floor(Math.random() * templates.length)];
+    addTreeFromGLTF(tpl, x, z);
+  }
+}
+
+function addTreeFromGLTF(templateScene, x, z) {
   const group = new THREE.Group();
-  const trunk = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.2, 0.3, 1.5, 14),
-    treeTrunkMat
-  );
-  trunk.position.y = 0.75;
-  trunk.castShadow = true;
-  group.add(trunk);
-
-  const leaves = new THREE.Mesh(
-    new THREE.SphereGeometry(1, 22, 18),
-    treeLeavesMat
-  );
-  leaves.position.y = 2.2;
-  leaves.castShadow = true;
-  group.add(leaves);
-
+  const root = templateScene.clone(true);
+  root.traverse((child) => {
+    if (child.isMesh) {
+      child.castShadow = true;
+      child.receiveShadow = true;
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      mats.forEach((m) => {
+        if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.85;
+        if (m && m.fog !== undefined) m.fog = false;
+      });
+    }
+  });
+  treeBoundsBox.setFromObject(root);
+  treeBoundsBox.getSize(treeBoundsSize);
+  const sy = Math.max(treeBoundsSize.y, 0.001);
+  const scale = TREE_TARGET_HEIGHT / sy;
+  root.scale.setScalar(scale);
+  root.updateMatrixWorld(true);
+  treeBoundsBox.setFromObject(root);
+  root.position.y -= treeBoundsBox.min.y;
+  root.rotation.y = Math.random() * Math.PI * 2;
+  group.add(root);
+  const parts = [];
+  root.traverse((c) => {
+    if (c.isMesh) parts.push(c);
+  });
+  const initialParts = parts.map((p) => ({
+    pos: p.position.clone(),
+    rot: p.rotation.clone(),
+    scl: p.scale.clone(),
+  }));
   group.position.set(x, terrainHeight(x, z), z);
+  group.updateMatrixWorld(true);
+  treeBoundsBox.setFromObject(group);
+  const sx = treeBoundsBox.max.x - treeBoundsBox.min.x;
+  const sz = treeBoundsBox.max.z - treeBoundsBox.min.z;
+  const radius = Math.max(1.2, Math.max(sx, sz) * 0.5);
   scene.add(group);
-
   destructibles.push({
-    group, x, z, radius: 1.2,
+    group, x, z, radius,
     destroyed: false,
-    parts: [trunk, leaves],
+    parts,
+    initialParts,
     velocities: null,
     respawnTimer: 0
   });
-}
-
-for (let i = 0; i < 20; i++) {
-  const angle = (i / 20) * Math.PI * 2;
-  const r = 25 + (Math.random() > 0.5 ? 6 : -6) + Math.random() * 4;
-  addTree(Math.cos(angle) * r, Math.sin(angle) * r);
 }
 
 function addHouse(x, z, color) {
@@ -649,19 +672,11 @@ const rearAxleOffsetLocal = new THREE.Vector3(
 );
 rearAxleOffsetLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 
-const loader = new GLTFLoader();
-const dracoLoader = new DRACOLoader();
-dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/libs/draco/gltf/');
-loader.setDRACOLoader(dracoLoader);
-let loadedCount = 0;
 let bodyScene, wheelScene;
 /** GLTF body (cab) only — pitch for hills, no roll; wheels stay on truckModel as siblings. */
 let truckBodyScene = null;
 
-function onAllLoaded() {
-  loadedCount++;
-  if (loadedCount < 2) return;
-
+function onTruckReady() {
   const truckModel = new THREE.Group();
   truckModel.scale.set(TRUCK_SCALE, TRUCK_SCALE, TRUCK_SCALE);
   truckModel.rotation.y = -Math.PI / 2;
@@ -719,18 +734,25 @@ function onAllLoaded() {
   startEngine();
 }
 
-loader.load('truck_body.glb', (gltf) => {
-  bodyScene = gltf.scene;
-  onAllLoaded();
-}, undefined, (err) => {
-  document.getElementById('loading').textContent = 'Error loading truck 😢';
-});
-
-loader.load('wheel.glb', (gltf) => {
-  wheelScene = gltf.scene;
-  onAllLoaded();
-}, undefined, (err) => {
-  document.getElementById('loading').textContent = 'Error loading wheel 😢';
+const nTreeUrls = TREE_VARIANT_URLS.length;
+Promise.all([
+  ...TREE_VARIANT_URLS.map((url) => new Promise((resolve, reject) => {
+    gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
+  })),
+  new Promise((resolve, reject) => {
+    gltfLoader.load('truck_body.glb', (gltf) => resolve(gltf.scene), undefined, reject);
+  }),
+  new Promise((resolve, reject) => {
+    gltfLoader.load('wheel.glb', (gltf) => resolve(gltf.scene), undefined, reject);
+  }),
+]).then((results) => {
+  const treeScenes = results.slice(0, nTreeUrls);
+  bodyScene = results[nTreeUrls];
+  wheelScene = results[nTreeUrls + 1];
+  spawnTreesFromTemplates(treeScenes);
+  onTruckReady();
+}).catch(() => {
+  document.getElementById('loading').textContent = 'Error loading assets 😢';
 });
 
 // ─── Truck physics ───
@@ -873,18 +895,18 @@ function updateDestructibles() {
       obj.respawnTimer--;
       if (obj.respawnTimer <= 0) {
         obj.destroyed = false;
-        obj.parts.forEach((part) => {
-          part.rotation.set(0, part.rotation.y, 0);
-          part.scale.set(1, 1, 1);
-        });
-        // Reset to original positions
-        if (obj.parts.length === 2) {
-          // Tree: trunk at y=0.75, leaves at y=2.2
-          if (obj.radius < 1.5) {
-            obj.parts[0].position.set(0, 0.75, 0);
-            obj.parts[1].position.set(0, 2.2, 0);
-          } else {
-            // House: wall at y=0.75, roof at y=2
+        if (obj.initialParts) {
+          obj.parts.forEach((part, i) => {
+            part.position.copy(obj.initialParts[i].pos);
+            part.rotation.copy(obj.initialParts[i].rot);
+            part.scale.copy(obj.initialParts[i].scl);
+          });
+        } else {
+          obj.parts.forEach((part) => {
+            part.rotation.set(0, part.rotation.y, 0);
+            part.scale.set(1, 1, 1);
+          });
+          if (obj.parts.length === 2) {
             obj.parts[0].position.set(0, 0.75, 0);
             obj.parts[1].position.set(0, 2, 0);
             obj.parts[1].rotation.y = Math.PI / 4;
