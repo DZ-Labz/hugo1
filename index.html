@@ -89,78 +89,37 @@ renderer.domElement.tabIndex = 0;
 renderer.domElement.style.outline = 'none';
 renderer.domElement.addEventListener('mousedown', () => { renderer.domElement.focus(); });
 
-// ─── Physical sky + procedural fluffy clouds + sun direction ───
+// ─── Sky + fluffy clouds + sun direction ───
+scene.background = new THREE.Color(0x69b8ff);
 const sunDirection = new THREE.Vector3(0.38, 0.62, 0.32).normalize();
-const sky = new Sky();
-sky.scale.setScalar(450000);
-sky.renderOrder = 0;
-scene.add(sky);
-const skyUniforms = sky.material.uniforms;
-skyUniforms.turbidity.value = 2.4;
-skyUniforms.rayleigh.value = 2.6;
-skyUniforms.mieCoefficient.value = 0.0002;
-skyUniforms.mieDirectionalG.value = 0.65;
-skyUniforms.sunPosition.value.copy(sunDirection);
-
-const cloudUniforms = {
-  uTime: { value: 0 },
-};
-const cloudSkyMat = new THREE.ShaderMaterial({
-  uniforms: cloudUniforms,
-  vertexShader: `
-    varying vec3 vWorldPosition;
-    void main() {
-      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
-      vWorldPosition = worldPosition.xyz;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-    }
-  `,
-  fragmentShader: `
-    uniform float uTime;
-    varying vec3 vWorldPosition;
-    float hash(vec2 p) {
-      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-    }
-    float noise(vec2 p) {
-      vec2 i = floor(p);
-      vec2 f = fract(p);
-      vec2 u = f * f * (3.0 - 2.0 * f);
-      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
-                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
-    }
-    float fbm(vec2 p) {
-      float v = 0.0;
-      float a = 0.52;
-      vec2 shift = vec2(100.0);
-      for (int i = 0; i < 5; i++) {
-        v += a * noise(p);
-        p = p * 2.02 + shift + uTime * 0.015;
-        a *= 0.5;
-      }
-      return v;
-    }
-    void main() {
-      vec3 dir = normalize(vWorldPosition);
-      vec2 uv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 4.2;
-      float c1 = fbm(uv * 1.6 + vec2(0.6, 1.1));
-      float c2 = fbm(uv * 2.1 + vec2(-2.0, 0.8));
-      float raw = c1 * c2;
-      float cloud = smoothstep(0.62, 0.98, raw);
-      cloud = cloud * cloud * cloud;
-      float horizonFade = smoothstep(0.05, 0.48, dir.y);
-      cloud *= horizonFade;
-      vec3 add = vec3(0.82, 0.88, 1.0) * cloud * 0.18;
-      gl_FragColor = vec4(add, 1.0);
-    }
-  `,
-  side: THREE.BackSide,
-  depthWrite: false,
+const cloudLayer = new THREE.Group();
+scene.add(cloudLayer);
+const cloudGeom = new THREE.SphereGeometry(1, 14, 10);
+const cloudMat = new THREE.MeshBasicMaterial({
+  color: 0xffffff,
   transparent: true,
-  blending: THREE.AdditiveBlending,
+  opacity: 0.86,
+  depthWrite: false,
 });
-const cloudSky = new THREE.Mesh(new THREE.SphereGeometry(399000, 48, 32), cloudSkyMat);
-cloudSky.renderOrder = 1;
-scene.add(cloudSky);
+for (let i = 0; i < 24; i++) {
+  const cx = (Math.random() - 0.5) * 240;
+  const cz = (Math.random() - 0.5) * 240;
+  const cy = 72 + Math.random() * 24;
+  const puffCount = 3 + Math.floor(Math.random() * 4);
+  const cloud = new THREE.Group();
+  for (let p = 0; p < puffCount; p++) {
+    const puff = new THREE.Mesh(cloudGeom, cloudMat);
+    puff.scale.set(4 + Math.random() * 6, 2.4 + Math.random() * 2.8, 3.2 + Math.random() * 4.8);
+    puff.position.set(
+      (Math.random() - 0.5) * 8,
+      (Math.random() - 0.5) * 2.2,
+      (Math.random() - 0.5) * 6
+    );
+    cloud.add(puff);
+  }
+  cloud.position.set(cx, cy, cz);
+  cloudLayer.add(cloud);
+}
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 pmremGenerator.compileEquirectangularShader();
@@ -204,8 +163,7 @@ fillLight.position.set(-sunDirection.x * 180 + 40, 120, -sunDirection.z * 180 - 
 fillLight.castShadow = false;
 scene.add(fillLight);
 
-// Render straight to canvas (no EffectComposer). Sky's shader already includes tonemapping_fragment;
-// OutputPass + renderer tone mapping was applying ACES twice and blowing the sky to flat white.
+// Render straight to canvas (no EffectComposer).
 
 // ─── Audio context ───
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -1004,7 +962,7 @@ function wheelHubWorldXZ(i) {
 }
 
 function update() {
-  cloudUniforms.uTime.value = performance.now() * 0.001;
+  cloudLayer.rotation.y += 0.00012;
 
   const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
   const brakeInput = keys['ArrowDown'] || keys['s'] || keys['S'] || btnState.brake;
