@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Hugo's Truck Game 🚛</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #87CEEB; font-family: 'Comic Sans MS', cursive, sans-serif; }
+  canvas { display: block; }
+  #ui {
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    background: rgba(255,255,255,0.85); border-radius: 20px; padding: 12px 28px;
+    font-size: 28px; color: #e05500; pointer-events: none;
+    text-shadow: 1px 1px 0 #fff;
+  }
+  #controls {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 16px; z-index: 10;
+  }
+  #controls button {
+    width: 80px; height: 80px; border-radius: 50%; border: 4px solid #fff;
+    font-size: 36px; cursor: pointer; user-select: none;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+    -webkit-tap-highlight-color: transparent;
+  }
+  #btn-left  { background: #FF6B6B; }
+  #btn-gas   { background: #51CF66; }
+  #btn-right { background: #339AF0; }
+  #btn-brake { background: #FCC419; }
+  #controls button:active { transform: scale(0.9); }
+  #honk-btn {
+    position: fixed; top: 20px; right: 20px;
+    width: 70px; height: 70px; border-radius: 50%; border: 4px solid #fff;
+    background: #FF922B; font-size: 30px; cursor: pointer;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 10;
+  }
+  #loading {
+    position: fixed; inset: 0; background: #87CEEB;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 36px; color: #e05500; z-index: 100;
+  }
+</style>
+</head>
+<body>
+
+<div id="loading">Loading truck... 🚛</div>
+<div id="ui">Hugo's Truck! 🚛</div>
+
+<button id="honk-btn">📯</button>
+
+<div id="controls">
+  <button id="btn-left">⬅️</button>
+  <button id="btn-gas">🟢</button>
+  <button id="btn-brake">🛑</button>
+  <button id="btn-right">➡️</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+// ─── Scene setup ───
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87CEEB);
+scene.fog = new THREE.Fog(0x87CEEB, 40, 120);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 200);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+// ─── Lights ───
+const ambient = new THREE.AmbientLight(0xffffff, 0.6);
+scene.add(ambient);
+
+const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+sun.position.set(10, 20, 10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -30;
+sun.shadow.camera.right = 30;
+sun.shadow.camera.top = 30;
+sun.shadow.camera.bottom = -30;
+scene.add(sun);
+
+// ─── Audio context ───
+const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+
+function resumeAudio() {
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+// ─── Engine sound (continuous noise loop) ───
+let engineGain, engineFilter, engineRunning = false;
+function startEngine() {
+  if (engineRunning) return;
+  engineRunning = true;
+
+  // Use noise buffer for engine rumble
+  const bufferSize = audioCtx.sampleRate * 2;
+  const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = buffer;
+  noise.loop = true;
+
+  engineFilter = audioCtx.createBiquadFilter();
+  engineFilter.type = 'lowpass';
+  engineFilter.frequency.value = 80;
+  engineFilter.Q.value = 5;
+
+  engineGain = audioCtx.createGain();
+  engineGain.gain.value = 0.08;
+
+  noise.connect(engineFilter).connect(engineGain).connect(audioCtx.destination);
+  noise.start();
+}
+
+function updateEngineSound(spd) {
+  if (!engineGain) return;
+  const absSpeed = Math.abs(spd);
+  // Pitch up with speed
+  engineFilter.frequency.value = 60 + absSpeed * 800;
+  // Louder when moving
+  engineGain.gain.value = 0.06 + absSpeed * 0.8;
+}
+
+// ─── Airhorn sound (Enter key) ───
+function airhorn() {
+  resumeAudio();
+  const duration = 1.5;
+  const t = audioCtx.currentTime;
+
+  // Two detuned oscillators for fat horn sound
+  const gain = audioCtx.createGain();
+  gain.gain.setValueAtTime(0.4, t);
+  gain.gain.setValueAtTime(0.4, t + duration - 0.3);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  gain.connect(audioCtx.destination);
+
+  [130, 184].forEach(freq => {  // C3 + F#3 interval
+    const osc = audioCtx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq * 0.98, t);
+    osc.frequency.linearRampToValueAtTime(freq, t + 0.1);
+    const oscGain = audioCtx.createGain();
+    oscGain.gain.value = 0.5;
+    osc.connect(oscGain).connect(gain);
+    osc.start(t);
+    osc.stop(t + duration);
+  });
+
+  // Add noise burst for air hiss
+  const bufLen = audioCtx.sampleRate * duration;
+  const buf = audioCtx.createBuffer(1, bufLen, audioCtx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i = 0; i < bufLen; i++) d[i] = Math.random() * 2 - 1;
+  const noiseSrc = audioCtx.createBufferSource();
+  noiseSrc.buffer = buf;
+  const noiseGain = audioCtx.createGain();
+  noiseGain.gain.setValueAtTime(0.06, t);
+  noiseGain.gain.exponentialRampToValueAtTime(0.001, t + duration);
+  const hpf = audioCtx.createBiquadFilter();
+  hpf.type = 'highpass';
+  hpf.frequency.value = 2000;
+  noiseSrc.connect(hpf).connect(noiseGain).connect(audioCtx.destination);
+  noiseSrc.start(t);
+  noiseSrc.stop(t + duration);
+}
+
+// ─── Crash/destruction sound ───
+function crashSound() {
+  const t = audioCtx.currentTime;
+
+  // Layer 1: Heavy impact thud (short, punchy)
+  const thud = audioCtx.createOscillator();
+  thud.type = 'sine';
+  thud.frequency.setValueAtTime(60, t);
+  thud.frequency.exponentialRampToValueAtTime(20, t + 0.15);
+  const thudG = audioCtx.createGain();
+  thudG.gain.setValueAtTime(0.7, t);
+  thudG.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+  thud.connect(thudG).connect(audioCtx.destination);
+  thud.start(t);
+  thud.stop(t + 0.2);
+
+  // Layer 2: Metal crunch (filtered noise burst)
+  const crunchLen = audioCtx.sampleRate * 0.4;
+  const crunchBuf = audioCtx.createBuffer(1, crunchLen, audioCtx.sampleRate);
+  const cd = crunchBuf.getChannelData(0);
+  for (let i = 0; i < crunchLen; i++) {
+    // Irregular spiky noise for metallic crunch
+    cd[i] = (Math.random() * 2 - 1) * (Math.random() > 0.7 ? 1.5 : 0.3);
+  }
+  const crunch = audioCtx.createBufferSource();
+  crunch.buffer = crunchBuf;
+  const crunchBP = audioCtx.createBiquadFilter();
+  crunchBP.type = 'bandpass';
+  crunchBP.frequency.value = 1500;
+  crunchBP.Q.value = 1.5;
+  const crunchG = audioCtx.createGain();
+  crunchG.gain.setValueAtTime(0.5, t);
+  crunchG.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+  crunch.connect(crunchBP).connect(crunchG).connect(audioCtx.destination);
+  crunch.start(t);
+  crunch.stop(t + 0.4);
+
+  // Layer 3: Splintering/debris (high-frequency bursts)
+  const debrisLen = audioCtx.sampleRate * 0.6;
+  const debrisBuf = audioCtx.createBuffer(1, debrisLen, audioCtx.sampleRate);
+  const dd = debrisBuf.getChannelData(0);
+  for (let i = 0; i < debrisLen; i++) {
+    // Sparse sharp clicks for debris scatter
+    dd[i] = Math.random() > 0.95 ? (Math.random() * 2 - 1) * 2 : 0;
+  }
+  const debris = audioCtx.createBufferSource();
+  debris.buffer = debrisBuf;
+  const debrisHP = audioCtx.createBiquadFilter();
+  debrisHP.type = 'highpass';
+  debrisHP.frequency.value = 3000;
+  const debrisG = audioCtx.createGain();
+  debrisG.gain.setValueAtTime(0.25, t + 0.05);
+  debrisG.gain.exponentialRampToValueAtTime(0.001, t + 0.6);
+  debris.connect(debrisHP).connect(debrisG).connect(audioCtx.destination);
+  debris.start(t);
+  debris.stop(t + 0.6);
+
+  // Layer 4: Low resonant boom (body vibration)
+  const boom = audioCtx.createOscillator();
+  boom.type = 'triangle';
+  boom.frequency.setValueAtTime(40, t);
+  boom.frequency.exponentialRampToValueAtTime(25, t + 0.3);
+  const boomG = audioCtx.createGain();
+  boomG.gain.setValueAtTime(0.3, t + 0.02);
+  boomG.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+  boom.connect(boomG).connect(audioCtx.destination);
+  boom.start(t);
+  boom.stop(t + 0.35);
+}
+
+// ─── Ground ───
+const groundGeo = new THREE.PlaneGeometry(200, 200);
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x7ec850 });
+const ground = new THREE.Mesh(groundGeo, groundMat);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ─── Road ───
+function createRoad() {
+  const roadGroup = new THREE.Group();
+  const roadRadius = 25;
+  const roadWidth = 6;
+  const roadShape = new THREE.Shape();
+  roadShape.absarc(0, 0, roadRadius + roadWidth / 2, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, roadRadius - roadWidth / 2, 0, Math.PI * 2, true);
+  roadShape.holes.push(hole);
+  const roadGeo = new THREE.ShapeGeometry(roadShape);
+  const roadMat = new THREE.MeshLambertMaterial({ color: 0x555555 });
+  const road = new THREE.Mesh(roadGeo, roadMat);
+  road.rotation.x = -Math.PI / 2;
+  road.position.y = 0.01;
+  roadGroup.add(road);
+
+  const dashCount = 40;
+  for (let i = 0; i < dashCount; i++) {
+    const angle = (i / dashCount) * Math.PI * 2;
+    if (i % 2 === 0) continue;
+    const dashGeo = new THREE.PlaneGeometry(0.3, 1.2);
+    const dashMat = new THREE.MeshLambertMaterial({ color: 0xFFFF00 });
+    const dash = new THREE.Mesh(dashGeo, dashMat);
+    dash.position.set(Math.cos(angle) * roadRadius, 0.02, Math.sin(angle) * roadRadius);
+    dash.rotation.x = -Math.PI / 2;
+    dash.rotation.z = -angle + Math.PI / 2;
+    roadGroup.add(dash);
+  }
+
+  const crossGeo = new THREE.PlaneGeometry(roadWidth, roadRadius * 2 + roadWidth);
+  const crossRoad = new THREE.Mesh(crossGeo, roadMat);
+  crossRoad.rotation.x = -Math.PI / 2;
+  crossRoad.position.y = 0.01;
+  roadGroup.add(crossRoad);
+  return roadGroup;
+}
+scene.add(createRoad());
+
+// ─── Destructible objects tracking ───
+const destructibles = []; // { group, x, z, radius, destroyed, parts[] }
+
+// ─── Decorations (destructible) ───
+function addTree(x, z) {
+  const group = new THREE.Group();
+  const trunk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.2, 0.3, 1.5, 8),
+    new THREE.MeshLambertMaterial({ color: 0x8B4513 })
+  );
+  trunk.position.y = 0.75;
+  trunk.castShadow = true;
+  group.add(trunk);
+
+  const leaves = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 8, 8),
+    new THREE.MeshLambertMaterial({ color: 0x228B22 })
+  );
+  leaves.position.y = 2.2;
+  leaves.castShadow = true;
+  group.add(leaves);
+
+  group.position.set(x, 0, z);
+  scene.add(group);
+
+  destructibles.push({
+    group, x, z, radius: 1.2,
+    destroyed: false,
+    parts: [trunk, leaves],
+    velocities: null,
+    respawnTimer: 0
+  });
+}
+
+for (let i = 0; i < 20; i++) {
+  const angle = (i / 20) * Math.PI * 2;
+  const r = 25 + (Math.random() > 0.5 ? 6 : -6) + Math.random() * 4;
+  addTree(Math.cos(angle) * r, Math.sin(angle) * r);
+}
+
+function addHouse(x, z, color) {
+  const group = new THREE.Group();
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(2, 1.5, 2),
+    new THREE.MeshLambertMaterial({ color })
+  );
+  wall.position.y = 0.75;
+  wall.castShadow = true;
+  group.add(wall);
+
+  const roof = new THREE.Mesh(
+    new THREE.ConeGeometry(1.8, 1, 4),
+    new THREE.MeshLambertMaterial({ color: 0xCC3333 })
+  );
+  roof.position.y = 2;
+  roof.rotation.y = Math.PI / 4;
+  roof.castShadow = true;
+  group.add(roof);
+
+  group.position.set(x, 0, z);
+  scene.add(group);
+
+  destructibles.push({
+    group, x, z, radius: 1.8,
+    destroyed: false,
+    parts: [wall, roof],
+    velocities: null,
+    respawnTimer: 0
+  });
+}
+
+addHouse(-15, -15, 0xFFD700);
+addHouse(15, 12, 0x87CEEB);
+addHouse(-10, 18, 0xFFB6C1);
+addHouse(12, -14, 0xDDA0DD);
+
+// ─── Load Truck (separate body + wheel models) ───
+const truckGroup = new THREE.Group();
+scene.add(truckGroup);
+
+const wheelPivots = [];
+const TRUCK_SCALE = 4;
+const TRUCK_COLLISION_RADIUS = 2.5;
+
+// Axle nub positions measured from truck_body.glb geometry
+const WHEEL_POSITIONS = [
+  { name: 'FL', x: -0.497, y: -0.337, z: -0.459 },
+  { name: 'FR', x: -0.494, y: -0.338, z:  0.457 },
+  { name: 'RL', x:  0.572, y: -0.336, z: -0.459 },
+  { name: 'RR', x:  0.573, y: -0.334, z:  0.457 },
+];
+
+// Wheel disc radius = 4 units in model. Target = 0.345 (50% bigger than 0.23)
+const WHEEL_SCALE = 0.345 / 4;
+
+const loader = new GLTFLoader();
+let loadedCount = 0;
+let bodyScene, wheelScene;
+
+function onAllLoaded() {
+  loadedCount++;
+  if (loadedCount < 2) return;
+
+  const truckModel = new THREE.Group();
+  truckModel.scale.set(TRUCK_SCALE, TRUCK_SCALE, TRUCK_SCALE);
+  truckModel.rotation.y = -Math.PI / 2;
+
+  bodyScene.traverse((child) => {
+    if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
+  });
+  truckModel.add(bodyScene);
+
+  WHEEL_POSITIONS.forEach((wp) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(wp.x, wp.y, wp.z);
+
+    const wheelClone = wheelScene.clone();
+    wheelClone.traverse((child) => {
+      if (child.isMesh) { child.castShadow = true; child.receiveShadow = true; }
+    });
+
+    wheelClone.scale.set(WHEEL_SCALE, WHEEL_SCALE, WHEEL_SCALE);
+    wheelClone.position.set(0, -4 * WHEEL_SCALE, 0);
+
+    if (wp.z > 0) {
+      wheelClone.scale.z = -WHEEL_SCALE;
+    }
+
+    pivot.add(wheelClone);
+    truckModel.add(pivot);
+    wheelPivots.push(pivot);
+  });
+
+  truckGroup.add(truckModel);
+
+  // Position truck so bigger wheels sit on ground
+  // Wheel bottom = nub Y (-0.337) - wheel radius (0.345) = -0.682
+  truckGroup.position.set(25, 0.682 * TRUCK_SCALE, 0);
+
+  document.getElementById('loading').style.display = 'none';
+  startEngine();
+}
+
+loader.load('truck_body.glb', (gltf) => {
+  bodyScene = gltf.scene;
+  onAllLoaded();
+}, undefined, (err) => {
+  document.getElementById('loading').textContent = 'Error loading truck 😢';
+});
+
+loader.load('wheel.glb', (gltf) => {
+  wheelScene = gltf.scene;
+  onAllLoaded();
+}, undefined, (err) => {
+  document.getElementById('loading').textContent = 'Error loading wheel 😢';
+});
+
+// ─── Truck physics ───
+let speed = 0;
+let steer = 0;
+const MAX_SPEED = 0.15;
+const ACCEL = 0.004;
+const BRAKE = 0.008;
+const FRICTION = 0.001;
+const STEER_SPEED = 0.035;
+const STEER_RETURN = 0.05;
+
+// ─── Input ───
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (e.key === 'Enter') { e.preventDefault(); airhorn(); }
+  resumeAudio();
+});
+window.addEventListener('keyup', e => keys[e.key] = false);
+
+const btnState = { left: false, right: false, gas: false, brake: false };
+
+function setupBtn(id, key) {
+  const btn = document.getElementById(id);
+  const down = (e) => { e.preventDefault(); btnState[key] = true; resumeAudio(); };
+  btn.addEventListener('mousedown', down);
+  btn.addEventListener('mouseup', () => { btnState[key] = false; });
+  btn.addEventListener('mouseleave', () => { btnState[key] = false; });
+  btn.addEventListener('touchstart', down, { passive: false });
+  btn.addEventListener('touchend', () => { btnState[key] = false; });
+  btn.addEventListener('touchcancel', () => { btnState[key] = false; });
+}
+
+setupBtn('btn-left', 'left');
+setupBtn('btn-right', 'right');
+setupBtn('btn-gas', 'gas');
+setupBtn('btn-brake', 'brake');
+
+// Honk button = airhorn
+const honkBtn = document.getElementById('honk-btn');
+honkBtn.addEventListener('mousedown', () => { resumeAudio(); airhorn(); });
+honkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); resumeAudio(); airhorn(); }, { passive: false });
+
+// ─── Camera follow + mouse orbit ───
+let camAngle = 0;
+let camPitch = 0.35;
+const CAM_DIST = 10;
+const CAM_HEIGHT_BASE = 3;
+let isDragging = false;
+let lastMouseX = 0, lastMouseY = 0;
+
+function applyOrbitDrag(dx, dy) {
+  camAngle -= dx * 0.005;
+  camPitch = Math.max(0.05, Math.min(1.2, camPitch + dy * 0.005));
+}
+
+renderer.domElement.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+renderer.domElement.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  applyOrbitDrag(e.clientX - lastMouseX, e.clientY - lastMouseY);
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+});
+window.addEventListener('mouseup', () => { isDragging = false; });
+
+renderer.domElement.addEventListener('touchstart', (e) => {
+  if (e.target !== renderer.domElement) return;
+  if (e.touches.length === 1) {
+    isDragging = true;
+    lastMouseX = e.touches[0].clientX;
+    lastMouseY = e.touches[0].clientY;
+  }
+}, { passive: true });
+renderer.domElement.addEventListener('touchmove', (e) => {
+  if (!isDragging || e.touches.length !== 1) return;
+  const t = e.touches[0];
+  applyOrbitDrag(t.clientX - lastMouseX, t.clientY - lastMouseY);
+  lastMouseX = t.clientX;
+  lastMouseY = t.clientY;
+}, { passive: true });
+renderer.domElement.addEventListener('touchend', () => { isDragging = false; }, { passive: true });
+
+// ─── Destruction physics ───
+function smashObject(obj, truckX, truckZ, truckSpeed) {
+  if (obj.destroyed) return;
+  obj.destroyed = true;
+  crashSound();
+
+  // Calculate push direction away from truck
+  const dx = obj.x - truckX;
+  const dz = obj.z - truckZ;
+  const len = Math.sqrt(dx * dx + dz * dz) || 1;
+  const pushX = (dx / len) * 0.3;
+  const pushZ = (dz / len) * 0.3;
+  const pushStrength = Math.abs(truckSpeed) * 3 + 0.5;
+
+  // Give each part its own velocity for flying apart
+  obj.velocities = obj.parts.map((_, i) => ({
+    x: (pushX + (Math.random() - 0.5) * 0.3) * pushStrength,
+    y: 0.15 + Math.random() * 0.2,
+    z: (pushZ + (Math.random() - 0.5) * 0.3) * pushStrength,
+    rotX: (Math.random() - 0.5) * 0.3,
+    rotZ: (Math.random() - 0.5) * 0.3,
+  }));
+  obj.respawnTimer = 300; // frames until respawn (~5 seconds)
+}
+
+function updateDestructibles() {
+  const tx = truckGroup.position.x;
+  const tz = truckGroup.position.z;
+
+  destructibles.forEach(obj => {
+    if (obj.destroyed) {
+      // Animate flying parts
+      obj.parts.forEach((part, i) => {
+        const v = obj.velocities[i];
+        part.position.x += v.x;
+        part.position.y += v.y;
+        part.position.z += v.z;
+        part.rotation.x += v.rotX;
+        part.rotation.z += v.rotZ;
+        v.y -= 0.008; // gravity
+        // Shrink parts as they fly
+        const s = part.scale.x * 0.98;
+        part.scale.set(s, s, s);
+      });
+
+      obj.respawnTimer--;
+      if (obj.respawnTimer <= 0) {
+        obj.destroyed = false;
+        obj.parts.forEach((part) => {
+          part.rotation.set(0, part.rotation.y, 0);
+          part.scale.set(1, 1, 1);
+        });
+        // Reset to original positions
+        if (obj.parts.length === 2) {
+          // Tree: trunk at y=0.75, leaves at y=2.2
+          if (obj.radius < 1.5) {
+            obj.parts[0].position.set(0, 0.75, 0);
+            obj.parts[1].position.set(0, 2.2, 0);
+          } else {
+            // House: wall at y=0.75, roof at y=2
+            obj.parts[0].position.set(0, 0.75, 0);
+            obj.parts[1].position.set(0, 2, 0);
+            obj.parts[1].rotation.y = Math.PI / 4;
+          }
+        }
+      }
+    } else {
+      // Check collision with truck
+      const dx = obj.group.position.x - tx;
+      const dz = obj.group.position.z - tz;
+      const dist = Math.sqrt(dx * dx + dz * dz);
+      if (dist < TRUCK_COLLISION_RADIUS + obj.radius && Math.abs(speed) > 0.02) {
+        smashObject(obj, tx, tz, speed);
+      }
+    }
+  });
+}
+
+// ─── Game loop ───
+const vecMove = new THREE.Vector3();
+const vecAxisY = new THREE.Vector3(0, 1, 0);
+const vecCam = new THREE.Vector3();
+const vecSunOffset = new THREE.Vector3(10, 20, 10);
+
+function update() {
+  const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
+  const brakeInput = keys['ArrowDown'] || keys['s'] || keys['S'] || btnState.brake;
+  const leftInput = keys['ArrowLeft'] || keys['a'] || keys['A'] || btnState.left;
+  const rightInput = keys['ArrowRight'] || keys['d'] || keys['D'] || btnState.right;
+
+  if (gasInput) {
+    speed = Math.min(speed + ACCEL, MAX_SPEED);
+  } else if (brakeInput) {
+    speed = Math.max(speed - BRAKE, -MAX_SPEED * 0.4);
+  } else {
+    if (speed > 0) speed = Math.max(speed - FRICTION, 0);
+    else if (speed < 0) speed = Math.min(speed + FRICTION, 0);
+  }
+
+  if (leftInput) steer = Math.min(steer + STEER_SPEED, 1);
+  else if (rightInput) steer = Math.max(steer - STEER_SPEED, -1);
+  else {
+    if (steer > 0) steer = Math.max(steer - STEER_RETURN, 0);
+    else if (steer < 0) steer = Math.min(steer + STEER_RETURN, 0);
+  }
+
+  if (Math.abs(speed) > 0.001) {
+    const turnAmount = steer * 0.04 * (speed / MAX_SPEED);
+    truckGroup.rotation.y += turnAmount;
+  }
+
+  vecMove.set(0, 0, -1);
+  vecMove.applyAxisAngle(vecAxisY, truckGroup.rotation.y);
+  truckGroup.position.addScaledVector(vecMove, speed);
+
+  truckGroup.position.y = 0.682 * TRUCK_SCALE;
+
+  // Spin wheels
+  const wheelSpin = speed * 1.5;
+  wheelPivots.forEach(p => { p.rotation.z += wheelSpin; });
+
+  // Update engine sound
+  updateEngineSound(speed);
+
+  // Collision detection + destruction
+  updateDestructibles();
+
+  // Camera
+  const totalAngle = truckGroup.rotation.y + camAngle;
+  const camHeight = CAM_HEIGHT_BASE + CAM_DIST * Math.sin(camPitch);
+  const camHorizDist = CAM_DIST * Math.cos(camPitch);
+  vecCam.set(
+    truckGroup.position.x - Math.sin(totalAngle) * camHorizDist,
+    truckGroup.position.y + camHeight,
+    truckGroup.position.z - Math.cos(totalAngle) * camHorizDist
+  );
+  camera.position.lerp(vecCam, 0.08);
+  camera.lookAt(truckGroup.position.x, truckGroup.position.y + 1, truckGroup.position.z);
+
+  sun.position.copy(truckGroup.position).add(vecSunOffset);
+  sun.target.position.copy(truckGroup.position);
+  sun.target.updateMatrixWorld();
+
+  renderer.render(scene, camera);
+  requestAnimationFrame(update);
+}
+
+update();
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
