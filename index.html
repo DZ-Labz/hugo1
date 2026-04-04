@@ -86,7 +86,7 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 1.05;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.tabIndex = 0;
@@ -97,12 +97,13 @@ renderer.domElement.addEventListener('mousedown', () => { renderer.domElement.fo
 const sunDirection = new THREE.Vector3(0.38, 0.62, 0.32).normalize();
 const sky = new Sky();
 sky.scale.setScalar(450000);
+sky.renderOrder = 0;
 scene.add(sky);
 const skyUniforms = sky.material.uniforms;
-skyUniforms.turbidity.value = 1.2;
-skyUniforms.rayleigh.value = 2.85;
-skyUniforms.mieCoefficient.value = 0.0035;
-skyUniforms.mieDirectionalG.value = 0.78;
+skyUniforms.turbidity.value = 2.4;
+skyUniforms.rayleigh.value = 2.6;
+skyUniforms.mieCoefficient.value = 0.0002;
+skyUniforms.mieDirectionalG.value = 0.65;
 skyUniforms.sunPosition.value.copy(sunDirection);
 
 const cloudUniforms = {
@@ -144,20 +145,25 @@ const cloudSkyMat = new THREE.ShaderMaterial({
     }
     void main() {
       vec3 dir = normalize(vWorldPosition);
-      vec2 uv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 5.5;
-      float c1 = fbm(uv * 1.8 + vec2(0.6, 1.1));
-      float c2 = fbm(uv * 2.4 + vec2(-2.0, 0.8));
-      float cloud = smoothstep(0.38, 0.9, c1 * c2);
-      float horizonFade = smoothstep(-0.12, 0.35, dir.y);
+      vec2 uv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 4.2;
+      float c1 = fbm(uv * 1.6 + vec2(0.6, 1.1));
+      float c2 = fbm(uv * 2.1 + vec2(-2.0, 0.8));
+      float raw = c1 * c2;
+      float cloud = smoothstep(0.62, 0.98, raw);
+      cloud = cloud * cloud * cloud;
+      float horizonFade = smoothstep(0.05, 0.48, dir.y);
       cloud *= horizonFade;
-      gl_FragColor = vec4(1.0, 1.0, 1.0, cloud * 0.58);
+      vec3 add = vec3(0.82, 0.88, 1.0) * cloud * 0.18;
+      gl_FragColor = vec4(add, 1.0);
     }
   `,
   side: THREE.BackSide,
   depthWrite: false,
   transparent: true,
+  blending: THREE.AdditiveBlending,
 });
 const cloudSky = new THREE.Mesh(new THREE.SphereGeometry(399000, 48, 32), cloudSkyMat);
+cloudSky.renderOrder = 1;
 scene.add(cloudSky);
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -166,10 +172,10 @@ const envScene = new THREE.Scene();
 const skyForEnv = new Sky();
 skyForEnv.scale.setScalar(450000);
 const eu = skyForEnv.material.uniforms;
-eu.turbidity.value = 1.2;
-eu.rayleigh.value = 2.85;
-eu.mieCoefficient.value = 0.0035;
-eu.mieDirectionalG.value = 0.78;
+eu.turbidity.value = 2.4;
+eu.rayleigh.value = 2.6;
+eu.mieCoefficient.value = 0.0002;
+eu.mieDirectionalG.value = 0.65;
 eu.sunPosition.value.copy(sunDirection);
 envScene.add(skyForEnv);
 const envRT = pmremGenerator.fromScene(envScene, 0.04);
@@ -177,13 +183,13 @@ scene.environment = envRT;
 pmremGenerator.dispose();
 
 // ─── Lights ───
-const hemi = new THREE.HemisphereLight(0x9ec8ff, 0x3d3020, 0.46);
+const hemi = new THREE.HemisphereLight(0xa8d4ff, 0x4a3d28, 0.58);
 scene.add(hemi);
 
-const ambient = new THREE.AmbientLight(0xffffff, 0.22);
+const ambient = new THREE.AmbientLight(0xd8e8ff, 0.32);
 scene.add(ambient);
 
-const sun = new THREE.DirectionalLight(0xfff4e6, 2.1);
+const sun = new THREE.DirectionalLight(0xfff2e0, 1.65);
 sun.position.copy(sunDirection).multiplyScalar(400);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
@@ -197,13 +203,18 @@ sun.shadow.camera.near = 0.5;
 sun.shadow.camera.far = 500;
 scene.add(sun);
 
+const fillLight = new THREE.DirectionalLight(0xb8d4ff, 0.45);
+fillLight.position.set(-sunDirection.x * 180 + 40, 120, -sunDirection.z * 180 - 30);
+fillLight.castShadow = false;
+scene.add(fillLight);
+
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.1,
-  0.22,
-  0.985
+  0.035,
+  0.18,
+  0.996
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
@@ -742,7 +753,7 @@ function onTruckReady() {
       child.receiveShadow = true;
       const mats = Array.isArray(child.material) ? child.material : [child.material];
       mats.forEach((m) => {
-        if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.85;
+        if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 1.12;
         if (m && m.fog !== undefined) m.fog = false;
       });
     }
@@ -761,7 +772,7 @@ function onTruckReady() {
         child.receiveShadow = true;
         const mats = Array.isArray(child.material) ? child.material : [child.material];
         mats.forEach((m) => {
-          if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.9;
+          if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 1.2;
           if (m && m.fog !== undefined) m.fog = false;
         });
       }
@@ -988,9 +999,10 @@ const vecCam = new THREE.Vector3();
 // Front / rear axle suspension only (shared per axle) — no left–right lean from wheels.
 const wheelSusp = [0, 0];
 const wheelSuspVel = [0, 0];
-const SUSP_STIFF = 0.88;
-const SUSP_DAMP = 0.9;
-const SUSP_MAX = 0.38;
+const SUSP_STIFF = 0.2;
+const SUSP_DAMP = 0.95;
+const SUSP_MAX = 0.28;
+const MAX_SUSP_VEL = 0.014;
 /** Extra lift so wheel bottoms stay above terrain on slopes (world units). */
 const TRUCK_GROUND_BIAS = 0.06;
 const BODY_TILT_SMOOTH = 0.96;
@@ -1064,10 +1076,12 @@ function update() {
     const targetR = hRear - hAvg;
     wheelSuspVel[0] += (targetF - wheelSusp[0]) * SUSP_STIFF;
     wheelSuspVel[0] *= SUSP_DAMP;
+    wheelSuspVel[0] = Math.max(-MAX_SUSP_VEL, Math.min(MAX_SUSP_VEL, wheelSuspVel[0]));
     wheelSusp[0] += wheelSuspVel[0];
     wheelSusp[0] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[0]));
     wheelSuspVel[1] += (targetR - wheelSusp[1]) * SUSP_STIFF;
     wheelSuspVel[1] *= SUSP_DAMP;
+    wheelSuspVel[1] = Math.max(-MAX_SUSP_VEL, Math.min(MAX_SUSP_VEL, wheelSuspVel[1]));
     wheelSusp[1] += wheelSuspVel[1];
     wheelSusp[1] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[1]));
     wheelPivots[0].position.y = WHEEL_POSITIONS[0].y + wheelSusp[0] / TRUCK_SCALE;
