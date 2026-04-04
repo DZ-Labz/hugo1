@@ -254,52 +254,33 @@ function crashSound() {
   boom.stop(t + 0.35);
 }
 
-// ─── Ground ───
-const groundGeo = new THREE.PlaneGeometry(200, 200);
-const groundMat = new THREE.MeshLambertMaterial({ color: 0x7ec850 });
+// ─── Terrain height (used by mesh + truck suspension) ───
+function terrainHeight(x, z) {
+  return (
+    0.35 * Math.sin(x * 0.065) * Math.cos(z * 0.052)
+    + 0.18 * Math.sin(x * 0.11 + z * 0.09)
+    + 0.12 * Math.sin(Math.sqrt(Math.max(0.0001, x * x + z * z)) * 0.08)
+  );
+}
+
+// ─── Ground (uneven mesh) ───
+const groundSeg = 96;
+const groundGeo = new THREE.PlaneGeometry(200, 200, groundSeg, groundSeg);
+groundGeo.rotateX(-Math.PI / 2);
+{
+  const pos = groundGeo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const z = pos.getZ(i);
+    pos.setY(i, terrainHeight(x, z));
+  }
+  pos.needsUpdate = true;
+  groundGeo.computeVertexNormals();
+}
+const groundMat = new THREE.MeshLambertMaterial({ color: 0x6ab04c, flatShading: false });
 const ground = new THREE.Mesh(groundGeo, groundMat);
-ground.rotation.x = -Math.PI / 2;
 ground.receiveShadow = true;
 scene.add(ground);
-
-// ─── Road ───
-function createRoad() {
-  const roadGroup = new THREE.Group();
-  const roadRadius = 25;
-  const roadWidth = 6;
-  const roadShape = new THREE.Shape();
-  roadShape.absarc(0, 0, roadRadius + roadWidth / 2, 0, Math.PI * 2, false);
-  const hole = new THREE.Path();
-  hole.absarc(0, 0, roadRadius - roadWidth / 2, 0, Math.PI * 2, true);
-  roadShape.holes.push(hole);
-  const roadGeo = new THREE.ShapeGeometry(roadShape);
-  const roadMat = new THREE.MeshLambertMaterial({ color: 0x555555 });
-  const road = new THREE.Mesh(roadGeo, roadMat);
-  road.rotation.x = -Math.PI / 2;
-  road.position.y = 0.01;
-  roadGroup.add(road);
-
-  const dashCount = 40;
-  for (let i = 0; i < dashCount; i++) {
-    const angle = (i / dashCount) * Math.PI * 2;
-    if (i % 2 === 0) continue;
-    const dashGeo = new THREE.PlaneGeometry(0.3, 1.2);
-    const dashMat = new THREE.MeshLambertMaterial({ color: 0xFFFF00 });
-    const dash = new THREE.Mesh(dashGeo, dashMat);
-    dash.position.set(Math.cos(angle) * roadRadius, 0.02, Math.sin(angle) * roadRadius);
-    dash.rotation.x = -Math.PI / 2;
-    dash.rotation.z = -angle + Math.PI / 2;
-    roadGroup.add(dash);
-  }
-
-  const crossGeo = new THREE.PlaneGeometry(roadWidth, roadRadius * 2 + roadWidth);
-  const crossRoad = new THREE.Mesh(crossGeo, roadMat);
-  crossRoad.rotation.x = -Math.PI / 2;
-  crossRoad.position.y = 0.01;
-  roadGroup.add(crossRoad);
-  return roadGroup;
-}
-scene.add(createRoad());
 
 // ─── Destructible objects tracking ───
 const destructibles = []; // { group, x, z, radius, destroyed, parts[] }
@@ -323,7 +304,7 @@ function addTree(x, z) {
   leaves.castShadow = true;
   group.add(leaves);
 
-  group.position.set(x, 0, z);
+  group.position.set(x, terrainHeight(x, z), z);
   scene.add(group);
 
   destructibles.push({
@@ -360,7 +341,7 @@ function addHouse(x, z, color) {
   roof.castShadow = true;
   group.add(roof);
 
-  group.position.set(x, 0, z);
+  group.position.set(x, terrainHeight(x, z), z);
   scene.add(group);
 
   destructibles.push({
@@ -400,6 +381,15 @@ const WHEEL_SCALE = 0.345 / 4;
 // Wheelbase = distance along body between FL and RL axle nubs (model X), scaled to world.
 const WHEELBASE = (0.572 - (-0.497)) * TRUCK_SCALE;
 const MAX_STEER_RAD = (38 * Math.PI) / 180;
+
+// Vector from truck origin (group position) to rear axle midpoint, in truckGroup space at yaw=0.
+// Matches RL/RR mid, scaled, then truckModel's fixed -90° Y (same as wheel pivots).
+const rearAxleOffsetLocal = new THREE.Vector3(
+  ((0.572 + 0.573) / 2) * TRUCK_SCALE,
+  ((-0.336 + -0.334) / 2) * TRUCK_SCALE,
+  ((-0.459 + 0.457) / 2) * TRUCK_SCALE
+);
+rearAxleOffsetLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 
 const loader = new GLTFLoader();
 const dracoLoader = new DRACOLoader();
@@ -635,6 +625,20 @@ const vecAxisY = new THREE.Vector3(0, 1, 0);
 const vecCam = new THREE.Vector3();
 const vecSunOffset = new THREE.Vector3(10, 20, 10);
 
+const wheelSusp = [0, 0, 0, 0];
+const wheelSuspVel = [0, 0, 0, 0];
+const SUSP_STIFF = 0.32;
+const SUSP_DAMP = 0.84;
+const SUSP_MAX = 0.5;
+
+function wheelHubWorldXZ(i) {
+  const wp = WHEEL_POSITIONS[i];
+  const v = new THREE.Vector3(wp.x * TRUCK_SCALE, wp.y * TRUCK_SCALE, wp.z * TRUCK_SCALE);
+  v.applyAxisAngle(vecAxisY, -Math.PI / 2);
+  v.applyAxisAngle(vecAxisY, truckGroup.rotation.y);
+  return { x: truckGroup.position.x + v.x, z: truckGroup.position.z + v.z };
+}
+
 function update() {
   const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
   const brakeInput = keys['ArrowDown'] || keys['s'] || keys['S'] || btnState.brake;
@@ -661,18 +665,40 @@ function update() {
     else if (steer < 0) steer = Math.min(steer + STEER_RETURN, 0);
   }
 
-  // Front-axle steering: turn rate comes from speed and steer angle (not spin-in-place).
-  if (Math.abs(speed) > 1e-7) {
-    const steerAngle = steer * MAX_STEER_RAD;
-    const yawRate = (speed / WHEELBASE) * Math.tan(steerAngle);
-    truckGroup.rotation.y += yawRate;
-  }
-
   vecMove.set(0, 0, -1);
   vecMove.applyAxisAngle(vecAxisY, truckGroup.rotation.y);
   truckGroup.position.addScaledVector(vecMove, speed);
 
-  truckGroup.position.y = 0.682 * TRUCK_SCALE;
+  // Bicycle yaw pivots around rear axle (not truck center), so the back doesn't swing/slide out.
+  if (Math.abs(speed) > 1e-7) {
+    const steerAngle = steer * MAX_STEER_RAD;
+    const yawRate = (speed / WHEELBASE) * Math.tan(steerAngle);
+    const oldTheta = truckGroup.rotation.y;
+    truckGroup.rotation.y += yawRate;
+    const rearAxleWorld = truckGroup.position.clone().add(rearAxleOffsetLocal.clone().applyAxisAngle(vecAxisY, oldTheta));
+    truckGroup.position.copy(rearAxleWorld.sub(rearAxleOffsetLocal.clone().applyAxisAngle(vecAxisY, truckGroup.rotation.y)));
+  }
+
+  // Spring-damped suspension: sample terrain under each hub, average sets body height, per-wheel delta compresses travel.
+  if (wheelPivots.length === 4) {
+    const h = [0, 0, 0, 0];
+    for (let i = 0; i < 4; i++) {
+      const p = wheelHubWorldXZ(i);
+      h[i] = terrainHeight(p.x, p.z);
+    }
+    const hAvg = (h[0] + h[1] + h[2] + h[3]) / 4;
+    truckGroup.position.y = 0.682 * TRUCK_SCALE + hAvg;
+    for (let i = 0; i < 4; i++) {
+      const target = h[i] - hAvg;
+      wheelSuspVel[i] += (target - wheelSusp[i]) * SUSP_STIFF;
+      wheelSuspVel[i] *= SUSP_DAMP;
+      wheelSusp[i] += wheelSuspVel[i];
+      wheelSusp[i] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[i]));
+      wheelPivots[i].position.y = WHEEL_POSITIONS[i].y + wheelSusp[i] / TRUCK_SCALE;
+    }
+  } else {
+    truckGroup.position.y = 0.682 * TRUCK_SCALE + terrainHeight(truckGroup.position.x, truckGroup.position.z);
+  }
 
   // Front wheels steer on Y; rear axles stay straight (FL, FR, RL, RR order)
   const steerVis = steer * MAX_STEER_RAD;
