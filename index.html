@@ -255,16 +255,79 @@ function crashSound() {
 }
 
 // ─── Terrain height (used by mesh + truck suspension) ───
+function smoothHill(x, z, cx, cz, radius, height) {
+  const dx = x - cx;
+  const dz = z - cz;
+  const d = Math.sqrt(dx * dx + dz * dz);
+  if (d >= radius) return 0;
+  const t = d / radius;
+  const s = Math.cos(t * Math.PI * 0.5);
+  return height * s * s;
+}
+
+function smoothCrater(x, z, cx, cz, radius, depth) {
+  return -smoothHill(x, z, cx, cz, radius, depth);
+}
+
+function ovalCrater(x, z, cx, cz, rx, rz, depth) {
+  const dx = (x - cx) / rx;
+  const dz = (z - cz) / rz;
+  const d = Math.sqrt(dx * dx + dz * dz);
+  if (d >= 1) return 0;
+  const s = Math.cos(d * Math.PI * 0.5);
+  return -depth * s * s;
+}
+
+function roughZone(x, z, cx, cz, radius, amp, freq) {
+  const dx = x - cx;
+  const dz = z - cz;
+  const d2 = dx * dx + dz * dz;
+  const r2 = radius * radius;
+  if (d2 > r2) return 0;
+  const dist = Math.sqrt(d2);
+  const t = dist / radius;
+  const falloff = (1 - t) * (1 - t) * (1 - t);
+  const n =
+    Math.sin(x * freq * 3.1 + z * freq * 2.7)
+    * Math.cos(z * freq * 3.3 - x * freq * 0.9)
+    + 0.55 * Math.sin(x * freq * 6.2 + z * freq * 5.1)
+    + 0.32 * Math.sin(x * freq * 11 + z * freq * 9)
+    + 0.18 * Math.sin(x * freq * 17 + z * freq * 14);
+  return amp * falloff * n;
+}
+
 function terrainHeight(x, z) {
-  return (
-    0.35 * Math.sin(x * 0.065) * Math.cos(z * 0.052)
-    + 0.18 * Math.sin(x * 0.11 + z * 0.09)
-    + 0.12 * Math.sin(Math.sqrt(Math.max(0.0001, x * x + z * z)) * 0.08)
+  let y = (
+    0.55 * Math.sin(x * 0.048) * Math.cos(z * 0.042)
+    + 0.32 * Math.sin(x * 0.09 + z * 0.075)
+    + 0.22 * Math.sin(Math.sqrt(Math.max(0.0001, x * x + z * z)) * 0.065)
   );
+  // Big visible bumps (domes)
+  y += smoothHill(x, z, 48, -38, 32, 4.2);
+  y += smoothHill(x, z, -42, 32, 28, 3.8);
+  y += smoothHill(x, z, -38, -48, 26, 3.5);
+  y += smoothHill(x, z, 32, 44, 24, 3.6);
+  y += smoothHill(x, z, -8, 58, 30, 4.0);
+  y += smoothHill(x, z, 68, 8, 22, 3.2);
+  // Big craters / dips (bowls)
+  y += smoothCrater(x, z, -52, -22, 30, 3.9);
+  y += smoothCrater(x, z, 22, -52, 28, 3.6);
+  y += smoothCrater(x, z, 55, 38, 26, 3.4);
+  y += smoothCrater(x, z, -28, 8, 24, 3.2);
+  y += smoothCrater(x, z, 8, -18, 20, 2.8);
+  // Elongated crater (obvious long dip)
+  y += ovalCrater(x, z, -18, -62, 38, 14, 3.5);
+  y += ovalCrater(x, z, 58, -28, 16, 36, 3.2);
+  // Extra chunky rough strips on top (readable suspension chatter)
+  y += roughZone(x, z, 40, -34, 26, 1.35, 0.42);
+  y += roughZone(x, z, -44, 30, 22, 1.25, 0.48);
+  y += roughZone(x, z, -12, -42, 24, 1.4, 0.38);
+  y += roughZone(x, z, 26, 38, 20, 1.15, 0.52);
+  return y;
 }
 
 // ─── Ground (uneven mesh) ───
-const groundSeg = 96;
+const groundSeg = 140;
 const groundGeo = new THREE.PlaneGeometry(200, 200, groundSeg, groundSeg);
 groundGeo.rotateX(-Math.PI / 2);
 {
@@ -281,6 +344,47 @@ const groundMat = new THREE.MeshLambertMaterial({ color: 0x6ab04c, flatShading: 
 const ground = new THREE.Mesh(groundGeo, groundMat);
 ground.receiveShadow = true;
 scene.add(ground);
+
+// ─── Road (original ring + dashes + cross) ───
+function createRoad() {
+  const roadGroup = new THREE.Group();
+  const roadRadius = 25;
+  const roadWidth = 6;
+  const roadShape = new THREE.Shape();
+  roadShape.absarc(0, 0, roadRadius + roadWidth / 2, 0, Math.PI * 2, false);
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, roadRadius - roadWidth / 2, 0, Math.PI * 2, true);
+  roadShape.holes.push(hole);
+  const roadGeo = new THREE.ShapeGeometry(roadShape);
+  const roadMat = new THREE.MeshLambertMaterial({ color: 0x555555 });
+  const road = new THREE.Mesh(roadGeo, roadMat);
+  road.rotation.x = -Math.PI / 2;
+  road.position.y = 0.01;
+  roadGroup.add(road);
+
+  const dashCount = 40;
+  for (let i = 0; i < dashCount; i++) {
+    const angle = (i / dashCount) * Math.PI * 2;
+    if (i % 2 === 0) continue;
+    const dashGeo = new THREE.PlaneGeometry(0.3, 1.2);
+    const dashMat = new THREE.MeshLambertMaterial({ color: 0xFFFF00 });
+    const dash = new THREE.Mesh(dashGeo, dashMat);
+    dash.position.set(Math.cos(angle) * roadRadius, 0.02, Math.sin(angle) * roadRadius);
+    dash.rotation.x = -Math.PI / 2;
+    dash.rotation.z = -angle + Math.PI / 2;
+    roadGroup.add(dash);
+  }
+
+  const crossGeo = new THREE.PlaneGeometry(roadWidth, roadRadius * 2 + roadWidth);
+  const crossRoad = new THREE.Mesh(crossGeo, roadMat);
+  crossRoad.rotation.x = -Math.PI / 2;
+  crossRoad.position.y = 0.01;
+  roadGroup.add(crossRoad);
+  return roadGroup;
+}
+const roadGroup = createRoad();
+roadGroup.position.y = terrainHeight(0, 0) + 0.02;
+scene.add(roadGroup);
 
 // ─── Destructible objects tracking ───
 const destructibles = []; // { group, x, z, radius, destroyed, parts[] }
@@ -627,9 +731,9 @@ const vecSunOffset = new THREE.Vector3(10, 20, 10);
 
 const wheelSusp = [0, 0, 0, 0];
 const wheelSuspVel = [0, 0, 0, 0];
-const SUSP_STIFF = 0.32;
-const SUSP_DAMP = 0.84;
-const SUSP_MAX = 0.5;
+const SUSP_STIFF = 0.38;
+const SUSP_DAMP = 0.82;
+const SUSP_MAX = 2.4;
 
 function wheelHubWorldXZ(i) {
   const wp = WHEEL_POSITIONS[i];
