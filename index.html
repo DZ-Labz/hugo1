@@ -77,8 +77,6 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 
 // ─── Scene setup ───
 const scene = new THREE.Scene();
-const HORIZON_COLOR = 0xc9d6e0;
-scene.fog = new THREE.FogExp2(HORIZON_COLOR, 0.012);
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -90,6 +88,9 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 0.92;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
+renderer.domElement.tabIndex = 0;
+renderer.domElement.style.outline = 'none';
+renderer.domElement.addEventListener('mousedown', () => { renderer.domElement.focus(); });
 
 // ─── Physical sky + sun direction (fixed angle; light follows truck for shadows) ───
 const sunDirection = new THREE.Vector3(0.38, 0.62, 0.32).normalize();
@@ -629,6 +630,8 @@ const WHEEL_SCALE = 0.345 / 4;
 // Bicycle steering: yaw rate = (forward speed / wheelbase) * tan(front steer angle).
 // Wheelbase = distance along body between FL and RL axle nubs (model X), scaled to world.
 const WHEELBASE = (0.572 - (-0.497)) * TRUCK_SCALE;
+// Track width (FL–FR lateral separation in model Z), scaled to world — for body roll.
+const TRACK_WIDTH = Math.abs(WHEEL_POSITIONS[0].z - WHEEL_POSITIONS[1].z) * TRUCK_SCALE;
 const MAX_STEER_RAD = (38 * Math.PI) / 180;
 
 // Vector from truck origin (group position) to rear axle midpoint, in truckGroup space at yaw=0.
@@ -646,6 +649,8 @@ dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/
 loader.setDRACOLoader(dracoLoader);
 let loadedCount = 0;
 let bodyScene, wheelScene;
+/** GLTF body (cab) only — pitch/roll for hills; wheels stay on truckModel as siblings. */
+let truckBodyScene = null;
 
 function onAllLoaded() {
   loadedCount++;
@@ -666,6 +671,7 @@ function onAllLoaded() {
     }
   });
   truckModel.add(bodyScene);
+  truckBodyScene = bodyScene;
 
   WHEEL_POSITIONS.forEach((wp) => {
     const pivot = new THREE.Group();
@@ -731,12 +737,19 @@ const STEER_RETURN = 0.05;
 
 // ─── Input ───
 const keys = {};
-window.addEventListener('keydown', e => {
+function isDrivingKey(k) {
+  return k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === ' ';
+}
+window.addEventListener('keydown', (e) => {
+  if (isDrivingKey(e.key)) e.preventDefault();
   keys[e.key] = true;
   if (e.key === 'Enter') { e.preventDefault(); airhorn(); }
   resumeAudio();
-});
-window.addEventListener('keyup', e => keys[e.key] = false);
+}, true);
+window.addEventListener('keyup', (e) => {
+  if (isDrivingKey(e.key)) e.preventDefault();
+  keys[e.key] = false;
+}, true);
 
 const btnState = { left: false, right: false, gas: false, brake: false };
 
@@ -889,9 +902,12 @@ const vecCam = new THREE.Vector3();
 
 const wheelSusp = [0, 0, 0, 0];
 const wheelSuspVel = [0, 0, 0, 0];
-const SUSP_STIFF = 0.38;
-const SUSP_DAMP = 0.82;
-const SUSP_MAX = 2.4;
+const SUSP_STIFF = 0.36;
+const SUSP_DAMP = 0.86;
+const SUSP_MAX = 0.42;
+const BODY_TILT_SMOOTH = 0.2;
+const BODY_PITCH_MAX = 0.32;
+const BODY_ROLL_MAX = 0.18;
 
 function wheelHubWorldXZ(i) {
   const wp = WHEEL_POSITIONS[i];
@@ -957,6 +973,19 @@ function update() {
       wheelSusp[i] += wheelSuspVel[i];
       wheelSusp[i] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[i]));
       wheelPivots[i].position.y = WHEEL_POSITIONS[i].y + wheelSusp[i] / TRUCK_SCALE;
+    }
+    // Cab pitch (nose up/down) and roll from axle height differences — wheels stay planted.
+    if (truckBodyScene) {
+      const hF = (h[0] + h[1]) * 0.5;
+      const hR = (h[2] + h[3]) * 0.5;
+      const hL = (h[0] + h[2]) * 0.5;
+      const hRgt = (h[1] + h[3]) * 0.5;
+      let pitchT = Math.atan2(hF - hR, WHEELBASE);
+      let rollT = Math.atan2(hL - hRgt, TRACK_WIDTH);
+      pitchT = THREE.MathUtils.clamp(pitchT, -BODY_PITCH_MAX, BODY_PITCH_MAX);
+      rollT = THREE.MathUtils.clamp(rollT, -BODY_ROLL_MAX, BODY_ROLL_MAX);
+      truckBodyScene.rotation.x += (pitchT - truckBodyScene.rotation.x) * BODY_TILT_SMOOTH;
+      truckBodyScene.rotation.z += (rollT - truckBodyScene.rotation.z) * BODY_TILT_SMOOTH;
     }
   } else {
     truckGroup.position.y = 0.682 * TRUCK_SCALE + terrainHeight(truckGroup.position.x, truckGroup.position.z);
