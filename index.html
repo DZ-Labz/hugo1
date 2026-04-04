@@ -93,17 +93,72 @@ renderer.domElement.tabIndex = 0;
 renderer.domElement.style.outline = 'none';
 renderer.domElement.addEventListener('mousedown', () => { renderer.domElement.focus(); });
 
-// ─── Physical sky + sun direction (fixed angle; light follows truck for shadows) ───
+// ─── Physical sky + procedural fluffy clouds + sun direction ───
 const sunDirection = new THREE.Vector3(0.38, 0.62, 0.32).normalize();
 const sky = new Sky();
 sky.scale.setScalar(450000);
 scene.add(sky);
 const skyUniforms = sky.material.uniforms;
-skyUniforms.turbidity.value = 3;
-skyUniforms.rayleigh.value = 1.35;
-skyUniforms.mieCoefficient.value = 0.001;
-skyUniforms.mieDirectionalG.value = 0.75;
+skyUniforms.turbidity.value = 1.2;
+skyUniforms.rayleigh.value = 2.85;
+skyUniforms.mieCoefficient.value = 0.0035;
+skyUniforms.mieDirectionalG.value = 0.78;
 skyUniforms.sunPosition.value.copy(sunDirection);
+
+const cloudUniforms = {
+  uTime: { value: 0 },
+};
+const cloudSkyMat = new THREE.ShaderMaterial({
+  uniforms: cloudUniforms,
+  vertexShader: `
+    varying vec3 vWorldPosition;
+    void main() {
+      vec4 worldPosition = modelMatrix * vec4(position, 1.0);
+      vWorldPosition = worldPosition.xyz;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: `
+    uniform float uTime;
+    varying vec3 vWorldPosition;
+    float hash(vec2 p) {
+      return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+    }
+    float noise(vec2 p) {
+      vec2 i = floor(p);
+      vec2 f = fract(p);
+      vec2 u = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), u.x),
+                 mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x), u.y);
+    }
+    float fbm(vec2 p) {
+      float v = 0.0;
+      float a = 0.52;
+      vec2 shift = vec2(100.0);
+      for (int i = 0; i < 5; i++) {
+        v += a * noise(p);
+        p = p * 2.02 + shift + uTime * 0.015;
+        a *= 0.5;
+      }
+      return v;
+    }
+    void main() {
+      vec3 dir = normalize(vWorldPosition);
+      vec2 uv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 5.5;
+      float c1 = fbm(uv * 1.8 + vec2(0.6, 1.1));
+      float c2 = fbm(uv * 2.4 + vec2(-2.0, 0.8));
+      float cloud = smoothstep(0.38, 0.9, c1 * c2);
+      float horizonFade = smoothstep(-0.12, 0.35, dir.y);
+      cloud *= horizonFade;
+      gl_FragColor = vec4(1.0, 1.0, 1.0, cloud * 0.58);
+    }
+  `,
+  side: THREE.BackSide,
+  depthWrite: false,
+  transparent: true,
+});
+const cloudSky = new THREE.Mesh(new THREE.SphereGeometry(399000, 48, 32), cloudSkyMat);
+scene.add(cloudSky);
 
 const pmremGenerator = new THREE.PMREMGenerator(renderer);
 pmremGenerator.compileEquirectangularShader();
@@ -111,10 +166,10 @@ const envScene = new THREE.Scene();
 const skyForEnv = new Sky();
 skyForEnv.scale.setScalar(450000);
 const eu = skyForEnv.material.uniforms;
-eu.turbidity.value = 3;
-eu.rayleigh.value = 1.35;
-eu.mieCoefficient.value = 0.001;
-eu.mieDirectionalG.value = 0.75;
+eu.turbidity.value = 1.2;
+eu.rayleigh.value = 2.85;
+eu.mieCoefficient.value = 0.0035;
+eu.mieDirectionalG.value = 0.78;
 eu.sunPosition.value.copy(sunDirection);
 envScene.add(skyForEnv);
 const envRT = pmremGenerator.fromScene(envScene, 0.04);
@@ -122,7 +177,7 @@ scene.environment = envRT;
 pmremGenerator.dispose();
 
 // ─── Lights ───
-const hemi = new THREE.HemisphereLight(0xa8c8ee, 0x3d3020, 0.42);
+const hemi = new THREE.HemisphereLight(0x9ec8ff, 0x3d3020, 0.46);
 scene.add(hemi);
 
 const ambient = new THREE.AmbientLight(0xffffff, 0.22);
@@ -520,9 +575,9 @@ gltfLoader.setDRACOLoader(dracoLoader);
 const destructibles = []; // { group, x, z, radius, destroyed, parts[], initialParts? }
 
 const TREE_VARIANT_URLS = [
-  'glTF/MapleTree_1.gltf', 'glTF/MapleTree_2.gltf', 'glTF/MapleTree_3.gltf', 'glTF/MapleTree_4.gltf', 'glTF/MapleTree_5.gltf',
-  'glTF/BirchTree_1.gltf', 'glTF/BirchTree_2.gltf', 'glTF/BirchTree_3.gltf', 'glTF/BirchTree_4.gltf', 'glTF/BirchTree_5.gltf',
-  'glTF/DeadTree_1.gltf', 'glTF/DeadTree_5.gltf',
+  'trees/MapleTree_1.glb', 'trees/MapleTree_2.glb', 'trees/MapleTree_3.glb', 'trees/MapleTree_4.glb', 'trees/MapleTree_5.glb',
+  'trees/BirchTree_1.glb', 'trees/BirchTree_2.glb', 'trees/BirchTree_3.glb', 'trees/BirchTree_4.glb', 'trees/BirchTree_5.glb',
+  'trees/DeadTree_1.glb', 'trees/DeadTree_5.glb',
 ];
 const TREE_TARGET_HEIGHT = 4.5;
 const treeBoundsBox = new THREE.Box3();
@@ -763,7 +818,7 @@ const ACCEL = 0.004;
 const BRAKE = 0.008;
 const MAX_REVERSE = MAX_SPEED * 0.4;
 const STEER_SPEED = 0.035;
-const STEER_RETURN = 0.05;
+const STEER_RETURN = 0.0125;
 
 // ─── Input ───
 const keys = {};
@@ -930,11 +985,14 @@ const vecMove = new THREE.Vector3();
 const vecAxisY = new THREE.Vector3(0, 1, 0);
 const vecCam = new THREE.Vector3();
 
-const wheelSusp = [0, 0, 0, 0];
-const wheelSuspVel = [0, 0, 0, 0];
-const SUSP_STIFF = 0.92;
-const SUSP_DAMP = 0.91;
-const SUSP_MAX = 0.09;
+// Front / rear axle suspension only (shared per axle) — no left–right lean from wheels.
+const wheelSusp = [0, 0];
+const wheelSuspVel = [0, 0];
+const SUSP_STIFF = 0.88;
+const SUSP_DAMP = 0.9;
+const SUSP_MAX = 0.38;
+/** Extra lift so wheel bottoms stay above terrain on slopes (world units). */
+const TRUCK_GROUND_BIAS = 0.06;
 const BODY_TILT_SMOOTH = 0.96;
 const BODY_PITCH_MAX = 0.32;
 
@@ -947,6 +1005,8 @@ function wheelHubWorldXZ(i) {
 }
 
 function update() {
+  cloudUniforms.uTime.value = performance.now() * 0.001;
+
   const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
   const brakeInput = keys['ArrowDown'] || keys['s'] || keys['S'] || btnState.brake;
   const leftInput = keys['ArrowLeft'] || keys['a'] || keys['A'] || btnState.left;
@@ -986,7 +1046,10 @@ function update() {
     truckGroup.position.copy(rearAxleWorld.sub(rearAxleOffsetLocal.clone().applyAxisAngle(vecAxisY, truckGroup.rotation.y)));
   }
 
-  // Spring-damped suspension: sample terrain under each hub, average sets body height, per-wheel delta compresses travel.
+  truckGroup.rotation.x = 0;
+  truckGroup.rotation.z = 0;
+
+  // Spring-damped suspension: front/rear axles only (no left–right lean); bias lifts chassis on slopes.
   if (wheelPivots.length === 4) {
     const h = [0, 0, 0, 0];
     for (let i = 0; i < 4; i++) {
@@ -994,15 +1057,23 @@ function update() {
       h[i] = terrainHeight(p.x, p.z);
     }
     const hAvg = (h[0] + h[1] + h[2] + h[3]) / 4;
-    truckGroup.position.y = 0.682 * TRUCK_SCALE + hAvg;
-    for (let i = 0; i < 4; i++) {
-      const target = h[i] - hAvg;
-      wheelSuspVel[i] += (target - wheelSusp[i]) * SUSP_STIFF;
-      wheelSuspVel[i] *= SUSP_DAMP;
-      wheelSusp[i] += wheelSuspVel[i];
-      wheelSusp[i] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[i]));
-      wheelPivots[i].position.y = WHEEL_POSITIONS[i].y + wheelSusp[i] / TRUCK_SCALE;
-    }
+    truckGroup.position.y = 0.682 * TRUCK_SCALE + hAvg + TRUCK_GROUND_BIAS;
+    const hFront = (h[0] + h[1]) * 0.5;
+    const hRear = (h[2] + h[3]) * 0.5;
+    const targetF = hFront - hAvg;
+    const targetR = hRear - hAvg;
+    wheelSuspVel[0] += (targetF - wheelSusp[0]) * SUSP_STIFF;
+    wheelSuspVel[0] *= SUSP_DAMP;
+    wheelSusp[0] += wheelSuspVel[0];
+    wheelSusp[0] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[0]));
+    wheelSuspVel[1] += (targetR - wheelSusp[1]) * SUSP_STIFF;
+    wheelSuspVel[1] *= SUSP_DAMP;
+    wheelSusp[1] += wheelSuspVel[1];
+    wheelSusp[1] = Math.max(-SUSP_MAX, Math.min(SUSP_MAX, wheelSusp[1]));
+    wheelPivots[0].position.y = WHEEL_POSITIONS[0].y + wheelSusp[0] / TRUCK_SCALE;
+    wheelPivots[1].position.y = WHEEL_POSITIONS[1].y + wheelSusp[0] / TRUCK_SCALE;
+    wheelPivots[2].position.y = WHEEL_POSITIONS[2].y + wheelSusp[1] / TRUCK_SCALE;
+    wheelPivots[3].position.y = WHEEL_POSITIONS[3].y + wheelSusp[1] / TRUCK_SCALE;
     // Cab pitch only (no roll) — nose up/down with terrain slope, tight follow.
     if (truckBodyScene) {
       const hF = (h[0] + h[1]) * 0.5;
@@ -1014,7 +1085,7 @@ function update() {
       truckBodyScene.rotation.z = 0;
     }
   } else {
-    truckGroup.position.y = 0.682 * TRUCK_SCALE + terrainHeight(truckGroup.position.x, truckGroup.position.z);
+    truckGroup.position.y = 0.682 * TRUCK_SCALE + terrainHeight(truckGroup.position.x, truckGroup.position.z) + TRUCK_GROUND_BIAS;
   }
 
   // Front wheels steer on Y; rear axles stay straight (FL, FR, RL, RR order)
