@@ -68,6 +68,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
 // ─── Scene setup ───
 const scene = new THREE.Scene();
@@ -395,7 +396,15 @@ const WHEEL_POSITIONS = [
 // Wheel disc radius = 4 units in model. Target = 0.345 (50% bigger than 0.23)
 const WHEEL_SCALE = 0.345 / 4;
 
+// Bicycle steering: yaw rate = (forward speed / wheelbase) * tan(front steer angle).
+// Wheelbase = distance along body between FL and RL axle nubs (model X), scaled to world.
+const WHEELBASE = (0.572 - (-0.497)) * TRUCK_SCALE;
+const MAX_STEER_RAD = (38 * Math.PI) / 180;
+
 const loader = new GLTFLoader();
+const dracoLoader = new DRACOLoader();
+dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/libs/draco/gltf/');
+loader.setDRACOLoader(dracoLoader);
 let loadedCount = 0;
 let bodyScene, wheelScene;
 
@@ -613,7 +622,7 @@ function updateDestructibles() {
       const dx = obj.group.position.x - tx;
       const dz = obj.group.position.z - tz;
       const dist = Math.sqrt(dx * dx + dz * dz);
-      if (dist < TRUCK_COLLISION_RADIUS + obj.radius && Math.abs(speed) > 0.02) {
+      if (dist < TRUCK_COLLISION_RADIUS + obj.radius) {
         smashObject(obj, tx, tz, speed);
       }
     }
@@ -652,9 +661,11 @@ function update() {
     else if (steer < 0) steer = Math.min(steer + STEER_RETURN, 0);
   }
 
-  if (Math.abs(speed) > 0.001) {
-    const turnAmount = steer * 0.04 * (speed / MAX_SPEED);
-    truckGroup.rotation.y += turnAmount;
+  // Front-axle steering: turn rate comes from speed and steer angle (not spin-in-place).
+  if (Math.abs(speed) > 1e-7) {
+    const steerAngle = steer * MAX_STEER_RAD;
+    const yawRate = (speed / WHEELBASE) * Math.tan(steerAngle);
+    truckGroup.rotation.y += yawRate;
   }
 
   vecMove.set(0, 0, -1);
@@ -663,9 +674,17 @@ function update() {
 
   truckGroup.position.y = 0.682 * TRUCK_SCALE;
 
-  // Spin wheels
+  // Front wheels steer on Y; rear axles stay straight (FL, FR, RL, RR order)
+  const steerVis = steer * MAX_STEER_RAD;
+  if (wheelPivots.length === 4) {
+    wheelPivots[0].rotation.y = steerVis;
+    wheelPivots[1].rotation.y = steerVis;
+    wheelPivots[2].rotation.y = 0;
+    wheelPivots[3].rotation.y = 0;
+  }
+
   const wheelSpin = speed * 1.5;
-  wheelPivots.forEach(p => { p.rotation.z += wheelSpin; });
+  wheelPivots.forEach((p) => { p.rotation.z += wheelSpin; });
 
   // Update engine sound
   updateEngineSound(speed);
