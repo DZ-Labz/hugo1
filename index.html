@@ -94,26 +94,26 @@ scene.background = new THREE.Color(0x69b8ff);
 const sunDirection = new THREE.Vector3(0.38, 0.62, 0.32).normalize();
 const cloudLayer = new THREE.Group();
 scene.add(cloudLayer);
-const cloudGeom = new THREE.SphereGeometry(1, 14, 10);
+const cloudGeom = new THREE.SphereGeometry(1, 16, 12);
 const cloudMat = new THREE.MeshBasicMaterial({
   color: 0xffffff,
   transparent: true,
-  opacity: 0.86,
+  opacity: 0.94,
   depthWrite: false,
 });
-for (let i = 0; i < 24; i++) {
-  const cx = (Math.random() - 0.5) * 240;
-  const cz = (Math.random() - 0.5) * 240;
-  const cy = 72 + Math.random() * 24;
-  const puffCount = 3 + Math.floor(Math.random() * 4);
+for (let i = 0; i < 42; i++) {
+  const cx = (Math.random() - 0.5) * 170;
+  const cz = (Math.random() - 0.5) * 170;
+  const cy = 34 + Math.random() * 18;
+  const puffCount = 5 + Math.floor(Math.random() * 5);
   const cloud = new THREE.Group();
   for (let p = 0; p < puffCount; p++) {
     const puff = new THREE.Mesh(cloudGeom, cloudMat);
-    puff.scale.set(4 + Math.random() * 6, 2.4 + Math.random() * 2.8, 3.2 + Math.random() * 4.8);
+    puff.scale.set(8 + Math.random() * 10, 4 + Math.random() * 4, 7 + Math.random() * 9);
     puff.position.set(
-      (Math.random() - 0.5) * 8,
-      (Math.random() - 0.5) * 2.2,
-      (Math.random() - 0.5) * 6
+      (Math.random() - 0.5) * 14,
+      (Math.random() - 0.5) * 3.6,
+      (Math.random() - 0.5) * 12
     );
     cloud.add(puff);
   }
@@ -962,6 +962,8 @@ function wheelHubWorldXZ(i) {
 }
 
 function update() {
+  cloudLayer.position.x = truckGroup.position.x * 0.22;
+  cloudLayer.position.z = truckGroup.position.z * 0.22;
   cloudLayer.rotation.y += 0.00012;
 
   const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
