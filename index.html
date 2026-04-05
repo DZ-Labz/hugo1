@@ -8,12 +8,6 @@
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body { overflow: hidden; background: #0d1114; font-family: system-ui, 'Segoe UI', sans-serif; }
   canvas { display: block; }
-  #ui {
-    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
-    background: rgba(255,255,255,0.85); border-radius: 20px; padding: 12px 28px;
-    font-size: 28px; color: #e05500; pointer-events: none;
-    text-shadow: 1px 1px 0 #fff;
-  }
   #controls {
     position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
     display: flex; gap: 16px; z-index: 10;
@@ -36,24 +30,85 @@
     box-shadow: 0 4px 12px rgba(0,0,0,0.3); z-index: 10;
   }
   #loading {
-    position: fixed; inset: 0; background: #1a2330;
-    display: flex; align-items: center; justify-content: center;
-    font-size: 36px; color: #e05500; z-index: 100;
+    position: fixed; inset: 0; background: #0a0a12;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    z-index: 100;
+  }
+  #loading img {
+    max-width: 90vw; max-height: 60vh; object-fit: contain; margin-bottom: 28px;
+    border-radius: 14px;
+  }
+  #load-bar-outer {
+    width: min(420px, 80vw); height: 18px; border-radius: 10px;
+    background: rgba(255,255,255,0.12); overflow: hidden;
+  }
+  #load-bar-inner {
+    width: 0%; height: 100%; border-radius: 10px;
+    background: #CC51D3; transition: width 0.15s ease;
+  }
+  #load-text {
+    margin-top: 10px; font-size: 15px; color: #CC51D3;
+    font-family: system-ui, 'Segoe UI', sans-serif; letter-spacing: 1px;
+  }
+  #controls-info {
+    margin-top: 18px; padding: 14px 22px; border-radius: 12px;
+    background: rgba(255,255,255,0.07); max-width: min(440px, 85vw);
+    font-size: 13px; color: #d0d0d8; line-height: 1.55;
+    font-family: system-ui, 'Segoe UI', sans-serif;
+  }
+  #controls-info b { color: #CC51D3; }
+  #load-img-wrap {
+    position: relative; display: inline-block;
+  }
+  #start-btn {
+    display: none; position: absolute; bottom: 218px; left: 50%; transform: translateX(-50%);
+    padding: 16px 48px;
+    border: none; border-radius: 30px; background: #CC51D3;
+    color: #fff; font-size: 22px; font-weight: 700;
+    letter-spacing: 2px; cursor: pointer;
+    box-shadow: 0 4px 18px rgba(204,81,211,0.45);
+    transition: transform 0.12s; z-index: 2;
+  }
+  #start-btn:hover { transform: translateX(-50%) scale(1.06); }
+  #start-btn:active { transform: translateX(-50%) scale(0.96); }
+  #game-msg {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    font-size: 42px; font-weight: 800; color: #CC51D3;
+    text-shadow: 0 2px 12px rgba(0,0,0,0.5); pointer-events: none;
+    z-index: 50; display: none; letter-spacing: 2px;
+    font-family: system-ui, 'Segoe UI', sans-serif;
   }
 </style>
 </head>
 <body>
 
-<div id="loading">Loading truck... 🚛</div>
-<div id="ui">Hugo's Truck! 🚛</div>
+<div id="loading">
+  <div id="load-img-wrap">
+    <img src="load_screen.jpg" alt="Loading">
+    <button id="start-btn" tabindex="-1">HOP TO IT!</button>
+  </div>
+  <div id="load-bar-outer"><div id="load-bar-inner"></div></div>
+  <div id="load-text">Loading...</div>
+  <div id="controls-info">
+    <b>Arrow Keys / WASD</b> — Move &amp; Turn<br>
+    <b>Shift</b> — Run<br>
+    <b>Space</b> — Backflip<br>
+    <b>Walk to truck</b> — Auto-enter<br>
+    <b>Escape</b> — Exit truck<br>
+    <b>Scroll / Pinch</b> — Zoom camera<br>
+    <b>Enter</b> — Honk!<br>
+    Smash houses with the truck to collect easter eggs 🥚
+  </div>
+</div>
+<div id="game-msg"></div>
 
-<button id="honk-btn">📯</button>
+<button id="honk-btn" tabindex="-1">📯</button>
 
 <div id="controls">
-  <button id="btn-left">⬅️</button>
-  <button id="btn-gas">🟢</button>
-  <button id="btn-brake">🛑</button>
-  <button id="btn-right">➡️</button>
+  <button id="btn-left" tabindex="-1">⬅️</button>
+  <button id="btn-gas" tabindex="-1">🟢</button>
+  <button id="btn-brake" tabindex="-1">🛑</button>
+  <button id="btn-right" tabindex="-1">➡️</button>
 </div>
 
 <script type="importmap">
@@ -74,6 +129,7 @@ import { Sky } from 'three/addons/objects/Sky.js';
 const scene = new THREE.Scene();
 scene.fog = null;
 scene.background = null;
+const clock = new THREE.Clock();
 
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.1, 500);
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -87,7 +143,6 @@ renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 renderer.domElement.tabIndex = 0;
 renderer.domElement.style.outline = 'none';
-renderer.domElement.addEventListener('mousedown', () => { renderer.domElement.focus(); });
 
 // ─── Sky + fluffy clouds + sun direction ───
 scene.background = new THREE.Color(0x69b8ff);
@@ -592,6 +647,7 @@ function addTreeFromGLTF(templateScene, x, z) {
   scene.add(group);
   destructibles.push({
     group, x, z, radius,
+    isHouse: false,
     destroyed: false,
     parts,
     initialParts,
@@ -638,6 +694,7 @@ function addHouse(x, z, color) {
 
   destructibles.push({
     group, x, z, radius: 1.8,
+    isHouse: true,
     destroyed: false,
     parts: [wall, roof],
     velocities: null,
@@ -649,6 +706,138 @@ addHouse(-15, -15, 0xFFD700);
 addHouse(15, 12, 0x87CEEB);
 addHouse(-10, 18, 0xFFB6C1);
 addHouse(12, -14, 0xDDA0DD);
+
+// ─── Bunny + eggs gameplay ───
+const bunnyGroup = new THREE.Group();
+scene.add(bunnyGroup);
+let bunnyScene = null;
+let bunnyMixer = null;
+const bunnyActions = new Map();
+let currentBunnyAction = null;
+const BUNNY_SPEED = 0.032;
+const BUNNY_RUN_SPEED = 0.055;
+const BUNNY_TURN_SPEED = 0.038;
+const BUNNY_RADIUS = 1.0;
+let bunnyLoaded = false;
+let inTruck = false;
+let ePressedLast = false;
+let escPressedLast = false;
+let spacePressedLast = false;
+let bunnyGroundOffset = 0;
+let bunnyIntroPlaying = true;
+let bunnyIdleTimer = 0;
+let bunnyFlipping = false;
+
+let eggSceneTemplate = null;
+const eggFlights = []; // { mesh, vel }
+const bedEggs = []; // { mesh, localPos, localVel, radius, rotScale }
+const BED_CENTER_LOCAL = new THREE.Vector3(0, 0.7, 2.2);
+const BED_BOUNDS = {
+  xMin: -1.0, xMax: 1.0,
+  zMin: 1.0, zMax: 3.2,
+  yFloor: 0.35, yTop: 1.55,
+};
+let prevTruckSpeed = 0;
+let prevTruckYaw = 0;
+const bunnyScaleBox = new THREE.Box3();
+const bunnyScaleSize = new THREE.Vector3();
+
+let currentBunnyActionName = '';
+function playBunnyAction(name, fade = 0.18) {
+  if (!bunnyMixer || name === currentBunnyActionName) return;
+  const action = bunnyActions.get(name);
+  if (!action) return;
+  bunnyMixer.stopAllAction();
+  action.reset().setEffectiveTimeScale(1).setEffectiveWeight(1).fadeIn(fade).play();
+  currentBunnyAction = action;
+  currentBunnyActionName = name;
+}
+
+function chooseBunnyMoveAction(run) {
+  if (run && bunnyActions.has('Running')) return 'Running';
+  if (bunnyActions.has('Casual_Walk')) return 'Casual_Walk';
+  if (bunnyActions.has('Walking')) return 'Walking';
+  if (bunnyActions.has('Carry_Heavy_Object_Walk_inplace')) return 'Carry_Heavy_Object_Walk_inplace';
+  for (const [name] of bunnyActions) { if (name !== 'Big_Wave_Hello' && name !== 'Angry_To_Tantrum_Sit') return name; }
+  return null;
+}
+
+function chooseBunnyIdleAction() {
+  if (bunnyActions.has('Angry_To_Tantrum_Sit')) return 'Angry_To_Tantrum_Sit';
+  for (const [name] of bunnyActions) { if (name !== 'Big_Wave_Hello') return name; }
+  return null;
+}
+
+function placeBunnyAndTruckNearHouse() {
+  const houses = destructibles.filter((d) => d.isHouse && !d.destroyed);
+  const house = houses.length ? houses[Math.floor(Math.random() * houses.length)] : null;
+  const hx = house ? house.group.position.x : 0;
+  const hz = house ? house.group.position.z : 0;
+  const hr = house ? house.radius : 2;
+
+  const bunnyAng = Math.random() * Math.PI * 2;
+  const bunnyR = hr + 2.8;
+  const bx = hx + Math.cos(bunnyAng) * bunnyR;
+  const bz = hz + Math.sin(bunnyAng) * bunnyR;
+  bunnyGroup.position.set(bx, terrainHeight(bx, bz), bz);
+  bunnyGroup.rotation.y = Math.atan2(hx - bx, hz - bz);
+
+  const truckAng = bunnyAng + Math.PI + (Math.random() - 0.5) * 1.2;
+  const truckR = hr + 6 + Math.random() * 3;
+  const tx = hx + Math.cos(truckAng) * truckR;
+  const tz = hz + Math.sin(truckAng) * truckR;
+  truckGroup.position.set(tx, 0.682 * TRUCK_SCALE + terrainHeight(tx, tz), tz);
+  truckGroup.rotation.y = Math.atan2(hx - tx, hz - tz);
+}
+
+function bunnyBlockedByHouse(x, z) {
+  for (const d of destructibles) {
+    if (!d.isHouse || d.destroyed) continue;
+    const dx = x - d.group.position.x;
+    const dz = z - d.group.position.z;
+    if ((dx * dx + dz * dz) < (d.radius + BUNNY_RADIUS) * (d.radius + BUNNY_RADIUS)) return true;
+  }
+  return false;
+}
+
+function worldPointFromTruckLocal(localV) {
+  const p = localV.clone();
+  p.applyAxisAngle(new THREE.Vector3(0, 1, 0), truckGroup.rotation.y);
+  p.add(truckGroup.position);
+  return p;
+}
+
+function spawnEggBurstAtHouse(houseObj) {
+  if (!eggSceneTemplate) return;
+  const eggCount = 2 + Math.floor(Math.random() * 7);
+  const bedCenterWorld = worldPointFromTruckLocal(BED_CENTER_LOCAL);
+  const src = houseObj.group.position.clone().add(new THREE.Vector3(0, 1.5, 0));
+  for (let i = 0; i < eggCount; i++) {
+    const egg = eggSceneTemplate.clone(true);
+    const size = 0.28 + Math.random() * 0.34;
+    egg.scale.setScalar(size);
+    egg.position.copy(src).add(new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * 0.6, (Math.random() - 0.5) * 1.2));
+    egg.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+    egg.traverse((c) => {
+      if (!c.isMesh) return;
+      c.castShadow = true;
+      c.receiveShadow = true;
+      const mats = Array.isArray(c.material) ? c.material : [c.material];
+      mats.forEach((m) => {
+        if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 1.0;
+        if (m && m.fog !== undefined) m.fog = false;
+      });
+    });
+    scene.add(egg);
+    const horiz = bedCenterWorld.clone().sub(egg.position);
+    const dist = horiz.length();
+    const flightTime = 0.6 + Math.random() * 0.35;
+    const vx = horiz.x / (flightTime * 60);
+    const vz = horiz.z / (flightTime * 60);
+    const vy = (bedCenterWorld.y - egg.position.y) / (flightTime * 60) + 0.5 * 9.8 * flightTime * 0.016 + 0.06 + Math.random() * 0.04;
+    eggFlights.push({ mesh: egg, vel: new THREE.Vector3(vx, vy, vz), age: 0, maxAge: flightTime * 60 + 90 });
+  }
+}
 
 // ─── Load Truck (separate body + wheel models) ───
 const truckGroup = new THREE.Group();
@@ -683,7 +872,8 @@ const rearAxleOffsetLocal = new THREE.Vector3(
 );
 rearAxleOffsetLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), -Math.PI / 2);
 
-let bodyScene, wheelScene;
+let bodyScene, wheelScene, bunnyAnimScene;
+let bunnyAnimations = [];
 /** GLTF body (cab) only — pitch for hills, no roll; wheels stay on truckModel as siblings. */
 let truckBodyScene = null;
 
@@ -736,35 +926,147 @@ function onTruckReady() {
   });
 
   truckGroup.add(truckModel);
+}
 
-  // Position truck so bigger wheels sit on ground
-  // Wheel bottom = nub Y (-0.337) - wheel radius (0.345) = -0.682
-  truckGroup.position.set(25, 0.682 * TRUCK_SCALE, 0);
-
-  document.getElementById('loading').style.display = 'none';
-  startEngine();
+function onBunnyReady() {
+  bunnyScene = bunnyAnimScene;
+  bunnyGroup.clear();
+  bunnyGroup.add(bunnyScene);
+  bunnyScaleBox.setFromObject(bunnyScene);
+  bunnyScaleBox.getSize(bunnyScaleSize);
+  const rawHeight = Math.max(bunnyScaleSize.y, 0.00001);
+  const wheelWorldDiameter = 8 * WHEEL_SCALE * TRUCK_SCALE; // radius 4 in wheel source model
+  const bunnyTargetHeight = wheelWorldDiameter * 0.4;
+  const bunnyScale = bunnyTargetHeight / rawHeight;
+  bunnyGroup.scale.setScalar(bunnyScale);
+  bunnyGroup.updateMatrixWorld(true);
+  bunnyScaleBox.setFromObject(bunnyGroup);
+  bunnyGroundOffset = 0;
+  placeBunnyAndTruckNearHouse();
+  bunnyScene.traverse((child) => {
+    if (!child.isMesh) return;
+    child.castShadow = true;
+    child.receiveShadow = true;
+    const mats = Array.isArray(child.material) ? child.material : [child.material];
+    mats.forEach((m) => {
+      if (m && m.envMapIntensity !== undefined) m.envMapIntensity = 0.95;
+      if (m && m.fog !== undefined) m.fog = false;
+    });
+  });
+  bunnyMixer = new THREE.AnimationMixer(bunnyScene);
+  bunnyActions.clear();
+  bunnyAnimations.forEach((clip) => {
+    bunnyActions.set(clip.name, bunnyMixer.clipAction(clip));
+  });
+  const introName = bunnyActions.has('Backflip_and_Hooks') ? 'Backflip_and_Hooks' : chooseBunnyIdleAction();
+  if (introName) playBunnyAction(introName, 0.0);
+  bunnyLoaded = true;
+  bunnyIntroPlaying = true;
 }
 
 const nTreeUrls = TREE_VARIANT_URLS.length;
-Promise.all([
-  ...TREE_VARIANT_URLS.map((url) => new Promise((resolve, reject) => {
-    gltfLoader.load(url, (gltf) => resolve(gltf.scene), undefined, reject);
-  })),
-  new Promise((resolve, reject) => {
-    gltfLoader.load('truck_body.glb', (gltf) => resolve(gltf.scene), undefined, reject);
-  }),
-  new Promise((resolve, reject) => {
-    gltfLoader.load('wheel.glb', (gltf) => resolve(gltf.scene), undefined, reject);
-  }),
-]).then((results) => {
-  const treeScenes = results.slice(0, nTreeUrls);
-  bodyScene = results[nTreeUrls];
-  wheelScene = results[nTreeUrls + 1];
+const allAssetUrls = [
+  ...TREE_VARIANT_URLS,
+  'truck_body.glb',
+  'wheel.glb',
+  'Meshy_AI_easter_rabid_biped/Meshy_AI_easter_rabid_biped_Meshy_AI_Meshy_Merged_Animations.glb',
+  'easter_egg1.glb',
+];
+const totalAssets = allAssetUrls.length;
+let loadedAssets = 0;
+const loadBarInner = document.getElementById('load-bar-inner');
+const loadText = document.getElementById('load-text');
+function updateLoadProgress() {
+  loadedAssets++;
+  const pct = Math.round((loadedAssets / totalAssets) * 100);
+  loadBarInner.style.width = pct + '%';
+  loadText.textContent = 'Loading ' + loadedAssets + '/' + totalAssets + '...';
+}
+function loadGLTF(url) {
+  return new Promise((resolve, reject) => {
+    gltfLoader.load(url, (gltf) => { updateLoadProgress(); resolve(gltf); }, undefined, reject);
+  });
+}
+Promise.all(allAssetUrls.map((url) => loadGLTF(url))).then((results) => {
+  const treeScenes = results.slice(0, nTreeUrls).map((g) => g.scene);
+  bodyScene = results[nTreeUrls].scene;
+  wheelScene = results[nTreeUrls + 1].scene;
+  const bunnyGLTF = results[nTreeUrls + 2];
+  bunnyAnimScene = bunnyGLTF.scene;
+  bunnyAnimations = bunnyGLTF.animations || [];
+  eggSceneTemplate = results[nTreeUrls + 3].scene;
   spawnTreesFromTemplates(treeScenes);
   onTruckReady();
+  onBunnyReady();
+  loadText.textContent = 'Ready!';
+  const startBtn = document.getElementById('start-btn');
+  startBtn.style.display = 'block';
+  startBtn.addEventListener('click', startGame);
 }).catch(() => {
-  document.getElementById('loading').textContent = 'Error loading assets 😢';
+  loadText.textContent = 'Error loading assets 😢';
 });
+
+let gameRunning = false;
+const gameMsgEl = document.getElementById('game-msg');
+let gameMsgTimer = 0;
+
+function startGame() {
+  document.getElementById('loading').style.display = 'none';
+  if (document.activeElement) document.activeElement.blur();
+  renderer.domElement.focus();
+  gameRunning = true;
+  resetGameState();
+}
+
+function resetGameState() {
+  inTruck = false;
+  bunnyGroup.visible = true;
+  speed = 0;
+  steer = 0;
+  bunnyIdleTimer = 0;
+  bunnyFlipping = false;
+  bunnyIntroPlaying = true;
+  currentBunnyActionName = '';
+  placeBunnyAndTruckNearHouse();
+  const introName = bunnyActions.has('Backflip_and_Hooks') ? 'Backflip_and_Hooks' : chooseBunnyIdleAction();
+  if (introName) playBunnyAction(introName, 0.0);
+
+  destructibles.forEach((obj) => {
+    if (!obj.isHouse || !obj.destroyed) return;
+    obj.destroyed = false;
+    obj.parts.forEach((part) => {
+      part.rotation.set(0, part.rotation.y, 0);
+      part.scale.set(1, 1, 1);
+    });
+    if (obj.parts.length === 2) {
+      obj.parts[0].position.set(0, 0.75, 0);
+      obj.parts[1].position.set(0, 2, 0);
+      obj.parts[1].rotation.y = Math.PI / 4;
+    }
+  });
+
+  for (const egg of bedEggs) truckGroup.remove(egg.mesh);
+  bedEggs.length = 0;
+  for (const e of eggFlights) scene.remove(e.mesh);
+  eggFlights.length = 0;
+}
+
+function showGameMsg(text, duration = 2.0) {
+  gameMsgEl.textContent = text;
+  gameMsgEl.style.display = 'block';
+  gameMsgTimer = duration;
+}
+
+function returnToLoadScreen() {
+  gameRunning = false;
+  document.getElementById('loading').style.display = 'flex';
+}
+
+function allHousesDestroyed() {
+  return destructibles.filter((d) => d.isHouse).every((d) => d.destroyed);
+}
+
+let lockedMsgCooldown = 0;
 
 // ─── Truck physics ───
 let speed = 0;
@@ -778,19 +1080,16 @@ const STEER_RETURN = 0.0125;
 
 // ─── Input ───
 const keys = {};
-function isDrivingKey(k) {
-  return k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === ' ';
-}
-window.addEventListener('keydown', (e) => {
-  if (isDrivingKey(e.key)) e.preventDefault();
-  keys[e.key] = true;
-  if (e.key === 'Enter') { e.preventDefault(); airhorn(); }
+document.addEventListener('keydown', (e) => {
+  const k = e.key;
+  if (k === 'ArrowUp' || k === 'ArrowDown' || k === 'ArrowLeft' || k === 'ArrowRight' || k === ' ' || k === 'e' || k === 'E' || k === 'Escape') e.preventDefault();
+  keys[k] = true;
+  if (k === 'Enter') { e.preventDefault(); airhorn(); }
   resumeAudio();
-}, true);
-window.addEventListener('keyup', (e) => {
-  if (isDrivingKey(e.key)) e.preventDefault();
+});
+document.addEventListener('keyup', (e) => {
   keys[e.key] = false;
-}, true);
+});
 
 const btnState = { left: false, right: false, gas: false, brake: false };
 
@@ -815,13 +1114,16 @@ const honkBtn = document.getElementById('honk-btn');
 honkBtn.addEventListener('mousedown', () => { resumeAudio(); airhorn(); });
 honkBtn.addEventListener('touchstart', (e) => { e.preventDefault(); resumeAudio(); airhorn(); }, { passive: false });
 
-// ─── Camera follow + mouse orbit ───
+// ─── Camera follow + mouse orbit + zoom ───
 let camAngle = 0;
 let camPitch = 0.35;
-const CAM_DIST = 10;
+let camDist = 10;
+const CAM_DIST_MIN = 3;
+const CAM_DIST_MAX = 28;
 const CAM_HEIGHT_BASE = 3;
 let isDragging = false;
 let lastMouseX = 0, lastMouseY = 0;
+let lastPinchDist = 0;
 
 function applyOrbitDrag(dx, dy) {
   camAngle -= dx * 0.005;
@@ -841,28 +1143,53 @@ renderer.domElement.addEventListener('mousemove', (e) => {
 });
 window.addEventListener('mouseup', () => { isDragging = false; });
 
+renderer.domElement.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  camDist = Math.max(CAM_DIST_MIN, Math.min(CAM_DIST_MAX, camDist + e.deltaY * 0.012));
+}, { passive: false });
+
 renderer.domElement.addEventListener('touchstart', (e) => {
   if (e.target !== renderer.domElement) return;
-  if (e.touches.length === 1) {
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    lastPinchDist = Math.sqrt(dx * dx + dy * dy);
+    isDragging = false;
+  } else if (e.touches.length === 1) {
     isDragging = true;
     lastMouseX = e.touches[0].clientX;
     lastMouseY = e.touches[0].clientY;
   }
 }, { passive: true });
 renderer.domElement.addEventListener('touchmove', (e) => {
+  if (e.touches.length === 2) {
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const dist = Math.sqrt(dx * dx + dy * dy);
+    if (lastPinchDist > 0) {
+      const pinchDelta = lastPinchDist - dist;
+      camDist = Math.max(CAM_DIST_MIN, Math.min(CAM_DIST_MAX, camDist + pinchDelta * 0.04));
+    }
+    lastPinchDist = dist;
+    return;
+  }
   if (!isDragging || e.touches.length !== 1) return;
   const t = e.touches[0];
   applyOrbitDrag(t.clientX - lastMouseX, t.clientY - lastMouseY);
   lastMouseX = t.clientX;
   lastMouseY = t.clientY;
 }, { passive: true });
-renderer.domElement.addEventListener('touchend', () => { isDragging = false; }, { passive: true });
+renderer.domElement.addEventListener('touchend', (e) => {
+  isDragging = false;
+  if (e.touches.length < 2) lastPinchDist = 0;
+}, { passive: true });
 
 // ─── Destruction physics ───
 function smashObject(obj, truckX, truckZ, truckSpeed) {
   if (obj.destroyed) return;
   obj.destroyed = true;
   crashSound();
+  if (obj.isHouse) spawnEggBurstAtHouse(obj);
 
   // Calculate push direction away from truck
   const dx = obj.x - truckX;
@@ -883,54 +1210,48 @@ function smashObject(obj, truckX, truckZ, truckSpeed) {
   obj.respawnTimer = 300; // frames until respawn (~5 seconds)
 }
 
-function updateDestructibles() {
+function updateDestructibles(checkTruckCollision) {
   const tx = truckGroup.position.x;
   const tz = truckGroup.position.z;
 
   destructibles.forEach(obj => {
     if (obj.destroyed) {
-      // Animate flying parts
-      obj.parts.forEach((part, i) => {
-        const v = obj.velocities[i];
-        part.position.x += v.x;
-        part.position.y += v.y;
-        part.position.z += v.z;
-        part.rotation.x += v.rotX;
-        part.rotation.z += v.rotZ;
-        v.y -= 0.008; // gravity
-        // Shrink parts as they fly
-        const s = part.scale.x * 0.98;
-        part.scale.set(s, s, s);
-      });
-
-      obj.respawnTimer--;
-      if (obj.respawnTimer <= 0) {
-        obj.destroyed = false;
-        if (obj.initialParts) {
-          obj.parts.forEach((part, i) => {
-            part.position.copy(obj.initialParts[i].pos);
-            part.rotation.copy(obj.initialParts[i].rot);
-            part.scale.copy(obj.initialParts[i].scl);
-          });
-        } else {
-          obj.parts.forEach((part) => {
-            part.rotation.set(0, part.rotation.y, 0);
-            part.scale.set(1, 1, 1);
-          });
-          if (obj.parts.length === 2) {
-            obj.parts[0].position.set(0, 0.75, 0);
-            obj.parts[1].position.set(0, 2, 0);
-            obj.parts[1].rotation.y = Math.PI / 4;
+      if (obj.respawnTimer > 0) {
+        obj.parts.forEach((part, i) => {
+          const v = obj.velocities[i];
+          part.position.x += v.x;
+          part.position.y += v.y;
+          part.position.z += v.z;
+          part.rotation.x += v.rotX;
+          part.rotation.z += v.rotZ;
+          v.y -= 0.008;
+          const s = part.scale.x * 0.98;
+          part.scale.set(s, s, s);
+        });
+        obj.respawnTimer--;
+        if (obj.respawnTimer <= 0 && obj.isHouse) {
+          obj.group.visible = false;
+        } else if (obj.respawnTimer <= 0 && !obj.isHouse) {
+          obj.destroyed = false;
+          if (obj.initialParts) {
+            obj.parts.forEach((part, i) => {
+              part.position.copy(obj.initialParts[i].pos);
+              part.rotation.copy(obj.initialParts[i].rot);
+              part.scale.copy(obj.initialParts[i].scl);
+            });
           }
         }
       }
-    } else {
-      // Check collision with truck
+    } else if (checkTruckCollision) {
       const dx = obj.group.position.x - tx;
       const dz = obj.group.position.z - tz;
       const dist = Math.sqrt(dx * dx + dz * dz);
       if (dist < TRUCK_COLLISION_RADIUS + obj.radius) {
         smashObject(obj, tx, tz, speed);
+        if (obj.isHouse && allHousesDestroyed()) {
+          showGameMsg('MISSION ACCOMPLISHED!', 3.5);
+          setTimeout(returnToLoadScreen, 3800);
+        }
       }
     }
   });
@@ -961,34 +1282,272 @@ function wheelHubWorldXZ(i) {
   return { x: truckGroup.position.x + v.x, z: truckGroup.position.z + v.z };
 }
 
+function tryEnterTruck() {
+  if (!bunnyLoaded) return;
+  const dx = bunnyGroup.position.x - truckGroup.position.x;
+  const dz = bunnyGroup.position.z - truckGroup.position.z;
+  const enterR = TRUCK_COLLISION_RADIUS + BUNNY_RADIUS + 0.45;
+  if ((dx * dx + dz * dz) > (enterR * enterR)) return;
+  inTruck = true;
+  bunnyGroup.visible = false;
+  if (!engineRunning) startEngine();
+  const sitName = bunnyActions.has('Angry_To_Tantrum_Sit') ? 'Angry_To_Tantrum_Sit' : chooseBunnyIdleAction();
+  if (sitName) playBunnyAction(sitName);
+}
+
+function exitTruck() {
+  inTruck = false;
+  bunnyGroup.visible = true;
+  const side = new THREE.Vector3(1.7, 0, -0.2).applyAxisAngle(vecAxisY, truckGroup.rotation.y);
+  bunnyGroup.position.copy(truckGroup.position).add(side);
+  bunnyGroup.position.y = terrainHeight(bunnyGroup.position.x, bunnyGroup.position.z);
+  bunnyGroup.rotation.y = truckGroup.rotation.y + Math.PI * 0.5;
+  bunnyIntroPlaying = false;
+  const idleName = chooseBunnyIdleAction();
+  if (idleName) playBunnyAction(idleName);
+}
+
+function updateEggFlights(dt) {
+  const bedCenterWorld = worldPointFromTruckLocal(BED_CENTER_LOCAL);
+  for (let i = eggFlights.length - 1; i >= 0; i--) {
+    const e = eggFlights[i];
+    e.vel.y -= 0.0028;
+    e.mesh.position.add(e.vel);
+    e.mesh.rotation.x += e.vel.z * 2.8;
+    e.mesh.rotation.z -= e.vel.x * 2.8;
+    e.age = (e.age || 0) + 1;
+
+    const lp = e.mesh.position.clone().sub(truckGroup.position).applyAxisAngle(vecAxisY, -truckGroup.rotation.y);
+    const inBedXZ = lp.x > BED_BOUNDS.xMin - 0.3 && lp.x < BED_BOUNDS.xMax + 0.3
+                 && lp.z > BED_BOUNDS.zMin - 0.3 && lp.z < BED_BOUNDS.zMax + 0.3;
+    if ((inBedXZ && lp.y < BED_BOUNDS.yTop + 0.5 && e.age > 10) || e.age > (e.maxAge || 180)) {
+      scene.remove(e.mesh);
+      const radius = 0.12 + Math.random() * 0.12;
+      e.mesh.scale.setScalar(radius * 2.8);
+      const clampedX = THREE.MathUtils.clamp(lp.x, BED_BOUNDS.xMin + radius, BED_BOUNDS.xMax - radius);
+      const clampedZ = THREE.MathUtils.clamp(lp.z, BED_BOUNDS.zMin + radius, BED_BOUNDS.zMax - radius);
+      const clampedY = Math.max(BED_BOUNDS.yFloor + radius, Math.min(lp.y, BED_BOUNDS.yTop - radius));
+      e.mesh.position.set(clampedX, clampedY, clampedZ);
+      truckGroup.add(e.mesh);
+      bedEggs.push({
+        mesh: e.mesh,
+        localPos: new THREE.Vector3(clampedX, clampedY, clampedZ),
+        localVel: new THREE.Vector3(0, 0, 0),
+        radius,
+        rotScale: 4.5 + Math.random() * 2.0,
+      });
+      eggFlights.splice(i, 1);
+      continue;
+    }
+
+    if (e.mesh.position.y < -10) {
+      scene.remove(e.mesh);
+      eggFlights.splice(i, 1);
+    }
+  }
+}
+
+function updateBedEggs(dt) {
+  const speedDelta = speed - prevTruckSpeed;
+  let yawDelta = truckGroup.rotation.y - prevTruckYaw;
+  while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+  while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+
+  const maxVel = 0.012;
+
+  for (const egg of bedEggs) {
+    egg.localVel.z += -speedDelta * 0.35;
+    egg.localVel.x += yawDelta * 0.5;
+    egg.localVel.y -= 0.0008;
+    egg.localVel.x *= 0.82;
+    egg.localVel.z *= 0.82;
+    egg.localVel.y *= 0.92;
+
+    egg.localVel.x = THREE.MathUtils.clamp(egg.localVel.x, -maxVel, maxVel);
+    egg.localVel.z = THREE.MathUtils.clamp(egg.localVel.z, -maxVel, maxVel);
+    egg.localVel.y = THREE.MathUtils.clamp(egg.localVel.y, -maxVel, maxVel);
+
+    egg.localPos.add(egg.localVel);
+
+    const floor = BED_BOUNDS.yFloor + egg.radius;
+    const ceil = BED_BOUNDS.yTop - egg.radius;
+    const xLo = BED_BOUNDS.xMin + egg.radius;
+    const xHi = BED_BOUNDS.xMax - egg.radius;
+    const zLo = BED_BOUNDS.zMin + egg.radius;
+    const zHi = BED_BOUNDS.zMax - egg.radius;
+
+    if (egg.localPos.y < floor) { egg.localPos.y = floor; egg.localVel.y = Math.abs(egg.localVel.y) * 0.15; }
+    if (egg.localPos.y > ceil) { egg.localPos.y = ceil; egg.localVel.y = -Math.abs(egg.localVel.y) * 0.1; }
+    if (egg.localPos.x < xLo) { egg.localPos.x = xLo; egg.localVel.x = 0; }
+    if (egg.localPos.x > xHi) { egg.localPos.x = xHi; egg.localVel.x = 0; }
+    if (egg.localPos.z < zLo) { egg.localPos.z = zLo; egg.localVel.z = 0; }
+    if (egg.localPos.z > zHi) { egg.localPos.z = zHi; egg.localVel.z = 0; }
+
+    egg.mesh.position.copy(egg.localPos);
+    egg.mesh.rotation.x += egg.localVel.z * 0.8;
+    egg.mesh.rotation.z -= egg.localVel.x * 0.8;
+  }
+
+  prevTruckSpeed = speed;
+  prevTruckYaw = truckGroup.rotation.y;
+}
+
 function update() {
-  cloudLayer.position.x = truckGroup.position.x * 0.22;
-  cloudLayer.position.z = truckGroup.position.z * 0.22;
-  cloudLayer.rotation.y += 0.00012;
+  const dt = Math.min(0.05, clock.getDelta());
+
+  if (gameMsgTimer > 0) {
+    gameMsgTimer -= dt;
+    if (gameMsgTimer <= 0) gameMsgEl.style.display = 'none';
+  }
+  if (lockedMsgCooldown > 0) lockedMsgCooldown -= dt;
+
+  if (!gameRunning) {
+    renderer.render(scene, camera);
+    requestAnimationFrame(update);
+    return;
+  }
+
+  if (bunnyLoaded && !inTruck) {
+    for (const d of destructibles) {
+      if (!d.isHouse || d.destroyed) continue;
+      const dx = bunnyGroup.position.x - d.group.position.x;
+      const dz = bunnyGroup.position.z - d.group.position.z;
+      if ((dx * dx + dz * dz) < (d.radius + BUNNY_RADIUS + 0.3) * (d.radius + BUNNY_RADIUS + 0.3)) {
+        if (lockedMsgCooldown <= 0) {
+          showGameMsg('LOCKED!', 1.2);
+          lockedMsgCooldown = 2.0;
+        }
+        break;
+      }
+    }
+  }
 
   const gasInput = keys['ArrowUp'] || keys['w'] || keys['W'] || btnState.gas;
   const brakeInput = keys['ArrowDown'] || keys['s'] || keys['S'] || btnState.brake;
   const leftInput = keys['ArrowLeft'] || keys['a'] || keys['A'] || btnState.left;
   const rightInput = keys['ArrowRight'] || keys['d'] || keys['D'] || btnState.right;
-
-  // Cruise: speed stays constant with no input. Slow down with brake/Down when moving forward,
-  // or gas/Up when moving backward (same as on-screen gas/brake buttons).
-  if (speed > 0) {
-    if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
-    else if (brakeInput) speed = Math.max(speed - BRAKE, 0);
-  } else if (speed < 0) {
-    if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
-    else if (gasInput) speed = Math.min(speed + BRAKE, 0);
-  } else {
-    if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
-    else if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
+  const runInput = keys.Shift || keys.ShiftLeft || keys.ShiftRight;
+  const eInput = keys['e'] || keys['E'];
+  const escInput = keys.Escape;
+  if (eInput && !ePressedLast) {
+    if (inTruck) exitTruck();
+    else tryEnterTruck();
+  }
+  ePressedLast = !!eInput;
+  if (escInput && !escPressedLast && inTruck) exitTruck();
+  escPressedLast = !!escInput;
+  if (!inTruck && bunnyLoaded) {
+    const dxTruck = bunnyGroup.position.x - truckGroup.position.x;
+    const dzTruck = bunnyGroup.position.z - truckGroup.position.z;
+    const touchR = TRUCK_COLLISION_RADIUS + BUNNY_RADIUS + 0.18;
+    if ((dxTruck * dxTruck + dzTruck * dzTruck) <= (touchR * touchR)) tryEnterTruck();
   }
 
-  if (leftInput) steer = Math.min(steer + STEER_SPEED, 1);
-  else if (rightInput) steer = Math.max(steer - STEER_SPEED, -1);
-  else {
-    if (steer > 0) steer = Math.max(steer - STEER_RETURN, 0);
-    else if (steer < 0) steer = Math.min(steer + STEER_RETURN, 0);
+  const cloudAnchor = inTruck ? truckGroup.position : bunnyGroup.position;
+  cloudLayer.position.x = cloudAnchor.x * 0.22;
+  cloudLayer.position.z = cloudAnchor.z * 0.22;
+  cloudLayer.rotation.y += 0.00012;
+
+  if (inTruck) {
+    // Cruise: speed stays constant with no input. Slow down with brake/Down when moving forward,
+    // or gas/Up when moving backward (same as on-screen gas/brake buttons).
+    if (speed > 0) {
+      if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
+      else if (brakeInput) speed = Math.max(speed - BRAKE, 0);
+    } else if (speed < 0) {
+      if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
+      else if (gasInput) speed = Math.min(speed + BRAKE, 0);
+    } else {
+      if (gasInput) speed = Math.min(speed + ACCEL, MAX_SPEED);
+      else if (brakeInput) speed = Math.max(speed - BRAKE, -MAX_REVERSE);
+    }
+
+    if (leftInput) steer = Math.min(steer + STEER_SPEED, 1);
+    else if (rightInput) steer = Math.max(steer - STEER_SPEED, -1);
+    else {
+      if (steer > 0) steer = Math.max(steer - STEER_RETURN, 0);
+      else if (steer < 0) steer = Math.min(steer + STEER_RETURN, 0);
+    }
+  } else {
+    speed *= 0.86;
+    if (Math.abs(speed) < 0.0005) speed = 0;
+    if (steer > 0) steer = Math.max(steer - STEER_RETURN * 1.8, 0);
+    else if (steer < 0) steer = Math.min(steer + STEER_RETURN * 1.8, 0);
+  }
+
+  if (bunnyLoaded && !inTruck) {
+    const bMoveFwd = gasInput;
+    const bMoveBack = brakeInput;
+    const bTurnL = leftInput;
+    const bTurnR = rightInput;
+    const spaceInput = keys[' '];
+    const anyBunnyInput = bMoveFwd || bMoveBack || bTurnL || bTurnR;
+
+    if (spaceInput && !spacePressedLast && !bunnyFlipping) {
+      bunnyFlipping = true;
+      bunnyIntroPlaying = false;
+      bunnyIdleTimer = 0;
+      playBunnyAction('Backflip_and_Hooks', 0.1);
+      const flipAction = bunnyActions.get('Backflip_and_Hooks');
+      if (flipAction) {
+        flipAction.clampWhenFinished = true;
+        flipAction.setLoop(THREE.LoopOnce, 1);
+        const onFlipDone = () => {
+          bunnyFlipping = false;
+          bunnyMixer.removeEventListener('finished', onFlipDone);
+        };
+        bunnyMixer.addEventListener('finished', onFlipDone);
+      }
+    }
+    spacePressedLast = !!spaceInput;
+
+    if (anyBunnyInput && bunnyIntroPlaying) bunnyIntroPlaying = false;
+
+    if (!bunnyFlipping) {
+      if (bTurnL) bunnyGroup.rotation.y += BUNNY_TURN_SPEED;
+      if (bTurnR) bunnyGroup.rotation.y -= BUNNY_TURN_SPEED;
+
+      const bMoveDir = (bMoveFwd ? -1 : 0) + (bMoveBack ? 1 : 0);
+      if (bMoveDir !== 0) {
+        const bVec = new THREE.Vector3(0, 0, -1).applyAxisAngle(vecAxisY, bunnyGroup.rotation.y);
+        const step = (runInput ? BUNNY_RUN_SPEED : BUNNY_SPEED) * bMoveDir;
+        const nx = bunnyGroup.position.x + bVec.x * step;
+        const nz = bunnyGroup.position.z + bVec.z * step;
+        if (!bunnyBlockedByHouse(nx, nz)) {
+          bunnyGroup.position.x = nx;
+          bunnyGroup.position.z = nz;
+        }
+        bunnyGroup.position.y = terrainHeight(bunnyGroup.position.x, bunnyGroup.position.z);
+      }
+
+      if (anyBunnyInput) {
+        bunnyIdleTimer = 0;
+        const moveAnim = chooseBunnyMoveAction(!!runInput);
+        if (moveAnim) playBunnyAction(moveAnim);
+      } else if (!bunnyIntroPlaying) {
+        bunnyIdleTimer += dt;
+        if (bunnyIdleTimer > 10) {
+          playBunnyAction('Angry_To_Tantrum_Sit');
+        } else if (bunnyIdleTimer > 6) {
+          const camDir = Math.atan2(camera.position.x - bunnyGroup.position.x, camera.position.z - bunnyGroup.position.z);
+          bunnyGroup.rotation.y += (camDir - bunnyGroup.rotation.y) * 0.04;
+          playBunnyAction('Big_Wave_Hello');
+        } else {
+          const idleAnim = chooseBunnyIdleAction();
+          if (idleAnim) playBunnyAction(idleAnim);
+        }
+      }
+    } else {
+      bunnyIdleTimer = 0;
+    }
+
+    bunnyGroup.updateMatrixWorld(true);
+    bunnyScaleBox.setFromObject(bunnyGroup);
+    const terrainY = terrainHeight(bunnyGroup.position.x, bunnyGroup.position.z);
+    const footGap = bunnyScaleBox.min.y - terrainY;
+    if (Math.abs(footGap) > 0.001) {
+      bunnyGroup.position.y -= footGap;
+    }
   }
 
   vecMove.set(0, 0, -1);
@@ -1062,25 +1621,31 @@ function update() {
   wheelPivots.forEach((p) => { p.rotation.z += wheelSpin; });
 
   // Update engine sound
-  updateEngineSound(speed);
+  updateEngineSound(inTruck ? speed : 0);
 
-  // Collision detection + destruction
-  updateDestructibles();
+  updateEggFlights(dt);
+  updateBedEggs(dt);
+  if (bunnyMixer) bunnyMixer.update(dt);
+
+  // Collision detection + destruction (truck only)
+  updateDestructibles(inTruck && Math.abs(speed) > 0.006);
 
   // Camera
-  const totalAngle = truckGroup.rotation.y + camAngle;
-  const camHeight = CAM_HEIGHT_BASE + CAM_DIST * Math.sin(camPitch);
-  const camHorizDist = CAM_DIST * Math.cos(camPitch);
+  const targetPos = (inTruck || !bunnyLoaded) ? truckGroup.position : bunnyGroup.position;
+  const targetYaw = (inTruck || !bunnyLoaded) ? truckGroup.rotation.y : bunnyGroup.rotation.y;
+  const totalAngle = targetYaw + camAngle;
+  const camHeight = CAM_HEIGHT_BASE + camDist * Math.sin(camPitch);
+  const camHorizDist = camDist * Math.cos(camPitch);
   vecCam.set(
-    truckGroup.position.x - Math.sin(totalAngle) * camHorizDist,
-    truckGroup.position.y + camHeight,
-    truckGroup.position.z - Math.cos(totalAngle) * camHorizDist
+    targetPos.x - Math.sin(totalAngle) * camHorizDist,
+    targetPos.y + camHeight,
+    targetPos.z - Math.cos(totalAngle) * camHorizDist
   );
   camera.position.lerp(vecCam, 0.08);
-  camera.lookAt(truckGroup.position.x, truckGroup.position.y + 1, truckGroup.position.z);
+  camera.lookAt(targetPos.x, targetPos.y + 1.1, targetPos.z);
 
-  sun.position.copy(truckGroup.position).add(sunDirection.clone().multiplyScalar(320));
-  sun.target.position.copy(truckGroup.position);
+  sun.position.copy(targetPos).add(sunDirection.clone().multiplyScalar(320));
+  sun.target.position.copy(targetPos);
   sun.target.updateMatrixWorld();
 
   renderer.render(scene, camera);
